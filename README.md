@@ -1,0 +1,53 @@
+# gnn-orchestrate
+
+Run a network of Generalized Notation Notation models, local programs, HTTP workers, LLMs, and human reviewers from one Linux coordinator. SQLite retains the workflow, model artifacts, calls, deliveries and evidence journal between processes. The coordinator calls the separately installed `gnn-router` executable to validate and route typed messages.
+
+## Install and try a run
+
+Build this project and the private `gnn-router` checkout on Linux using Python 3.14 or 3.15. Install the wheels together into a clean virtual environment. Point `GNN_ROUTER_BIN` to the installed router if its executable is outside your PATH. The coordinator package itself uses the Python standard library.
+
+```sh
+uv build
+uv venv --python 3.14 .venv
+uv pip install --python .venv/bin/python dist/*.whl ../gnn-router/dist/*.whl
+PATH="$PWD/.venv/bin:$PATH" python examples/acceptance/demonstrate.py all
+```
+
+The demonstrations run a two-model feedback experiment, exercise scientific evidence aggregation, and route a real model result through a loopback LLM protocol fixture, a human review, and an authenticated worker. Retain the workflows and SQLite receipts using `--output NEW_DIRECTORY`. See the [acceptance demonstrations](examples/acceptance/) and [Connector and Categorical research-tool adapters](examples/research-tools/README.md).
+
+## Describe and run a workflow
+
+A workflow uses `gnn-workflow/v1`. Supply an inline topology or its path, a map of destination participant IDs to adapter configurations, and initial outbound messages. An initial source needs only a declared output port. Relative topology model paths resolve against the topology file. GNN adapter model paths resolve against the workflow file. The coordinator freezes their contents and verifies that a model-bound adapter uses the matching record. Operator-managed programs, model services and extensions are separate deployment inputs.
+
+```sh
+gnn-orchestrate validate workflow.json
+gnn-orchestrate --db runs.sqlite run workflow.json --id experiment-001
+gnn-orchestrate --db runs.sqlite status experiment-001
+gnn-orchestrate --db runs.sqlite replay experiment-001
+```
+
+Independent calls at the same logical tick and dependency level may run concurrently. The default concurrency is four. Set workflow `max_parallel` between 1 and 32. All paths to one participant at a tick are collected before it runs. Delayed edges support feedback, and `max_ticks` bounds a run. A port that intentionally receives several pass-through messages supplies their ordered payloads to the participant. Every delivery retains its envelope and route provenance.
+
+## Operate the coordinator
+
+`serve` exposes an authenticated participant inbox and API and periodically advances active runs. The CLI can operate the same database on the coordinator host. The browser inbox and worker API require configured role-specific tokens. See [participant setup](docs/participants.md).
+
+```sh
+gnn-orchestrate --db runs.sqlite serve --host 127.0.0.1 --port 8080
+gnn-orchestrate --db runs.sqlite tasks --role human --actor reviewer
+gnn-orchestrate --db runs.sqlite claim CALL_ID --role human --actor reviewer
+gnn-orchestrate --db runs.sqlite respond CALL_ID --role human --actor reviewer --outputs '{"decision":"approved"}'
+gnn-orchestrate --db runs.sqlite resume experiment-001
+```
+
+A task can carry `assigned_to`, an `expires_after` duration in seconds, a question, and a consequence. A claim grants the actor a lease. Repeating an active claim extends it. The coordinator accepts one result per claimed task. Repeating the same completed response is idempotent. `reject` and expiration record a failed run. `cancel RUN_ID` cancels future deliveries and ignores late responses to dispatched calls. An already issued external request may still have taken effect.
+
+Calls use stable IDs across retries. For a worker or service whose operation is idempotent, declare `idempotent: true` and optionally set `max_attempts`. An external call whose outcome is uncertain waits for operator reconciliation. Use retained provider evidence with `reconcile CALL_ID --outputs JSON`, or deliberately retry with `reconcile CALL_ID --retry`. While the service is offline, elapsed deadlines and leases are applied when the run next resumes.
+
+`replay` verifies the frozen workflow digest, chained journal checksums, call inputs, recorded outputs, deliveries and emitted envelopes. It reconstructs results without contacting any participant. The checksums detect storage inconsistencies. Keep a separately retained journal digest or backup when an independently attested record is needed.
+
+## Qualify a change
+
+Run `PYTHON=python3.14 ./run.sh` and repeat with `python3.15`. Put the installed router and coordinator on PATH to exercise the cross-package demos. Tests report a skip for each optional executable that is absent. The process-boundary tests, loopback HTTP checks and human-task lifecycle run locally.
+
+The software is licensed under Apache-2.0.

@@ -1,0 +1,785 @@
+"""Single-coordinator scheduling with SQLite transactions and deterministic call identities."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+import uuid
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+
+from . import adapters
+from .workflow import (
+    digest,
+    encode,
+    route_to,
+    snapshot,
+    validate_envelopes,
+    validate_ranks,
+)
+
+DDL = """
+CREATE TABLE IF NOT EXISTS runs(
+ id TEXT PRIMARY KEY, hash TEXT NOT NULL, workflow TEXT NOT NULL, state TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS events(
+ seq INTEGER PRIMARY KEY, run_id TEXT NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL, created REAL NOT NULL, checksum TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS emissions(
+ run_id TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(run_id,id));
+CREATE TABLE IF NOT EXISTS deliveries(
+ run_id TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(run_id,id));
+CREATE TABLE IF NOT EXISTS stages(
+ run_id TEXT NOT NULL,tick INTEGER NOT NULL,node TEXT NOT NULL,PRIMARY KEY(run_id,tick,node));
+CREATE TABLE IF NOT EXISTS calls(
+ id TEXT PRIMARY KEY,run_id TEXT NOT NULL,node TEXT NOT NULL,tick INTEGER NOT NULL,role TEXT NOT NULL,
+ state TEXT NOT NULL,inputs TEXT NOT NULL,spec TEXT NOT NULL,outputs TEXT,actor TEXT,
+ attempt INTEGER NOT NULL DEFAULT 0,lease REAL,expires REAL,error TEXT,token TEXT);
+CREATE INDEX IF NOT EXISTS calls_run ON calls(run_id,state);
+CREATE INDEX IF NOT EXISTS events_run ON events(run_id,seq);
+"""
+
+
+class Store:
+    def __init__(self, path):
+        self.path = str(path)
+        if self.path == ":memory:":
+            raise ValueError("a SQLite file is required for durable runs")
+        db = self._connect()
+        try:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.executescript(DDL)
+        finally:
+            db.close()
+
+    def _connect(self):
+        db = sqlite3.connect(self.path, timeout=120, isolation_level=None)
+        db.row_factory = sqlite3.Row
+        return db
+
+    @contextmanager
+    def _tx(self, write=False):
+        db = self._connect()
+        try:
+            db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            yield db
+            db.commit()
+        except BaseException:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
+    @staticmethod
+    def _run(db, run_id):
+        row = db.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
+        if row is None:
+            raise ValueError("unknown run")
+        return row
+
+    @staticmethod
+    def _event(db, run_id, kind, data):
+        created = float(time.time())
+        prior = db.execute(
+            "SELECT checksum FROM events WHERE run_id=? ORDER BY seq DESC LIMIT 1",
+            (run_id,),
+        ).fetchone()
+        checksum = digest([prior[0] if prior else None, run_id, kind, data, created])
+        db.execute(
+            "INSERT INTO events(run_id,kind,data,created,checksum) VALUES(?,?,?,?,?)",
+            (run_id, kind, encode(data), created, checksum),
+        )
+
+    @staticmethod
+    def _message(db, table, run_id, message):
+        # The table name is supplied exclusively by this module.
+        db.execute(
+            f"INSERT INTO {table}(run_id,id,data) VALUES(?,?,?)",
+            (run_id, message["id"], encode(message)),
+        )
+
+    def run(self, file, run_id=None):
+        wf = snapshot(file)
+        identity = digest(wf)
+        run_id = run_id or str(uuid.uuid4())
+        if not isinstance(run_id, str) or not 1 <= len(run_id) <= 200:
+            raise ValueError("invalid run ID")
+        with self._tx(True) as db:
+            old = db.execute("SELECT hash FROM runs WHERE id=?", (run_id,)).fetchone()
+            if old and old["hash"] != identity:
+                raise ValueError("run ID already bound to a different workflow")
+            if old is None:
+                db.execute(
+                    "INSERT INTO runs VALUES(?,?,?,'running')",
+                    (run_id, identity, encode(wf)),
+                )
+                self._event(db, run_id, "run.created", {"workflow_sha256": identity})
+                seen = set()
+                for i, original in enumerate(wf["initial"]):
+                    msg = dict(original, run_id=run_id, tick=original.get("tick", 0))
+                    msg.setdefault("id", digest([run_id, "initial", i]))
+                    if (
+                        not isinstance(msg["id"], str)
+                        or not msg["id"]
+                        or msg["id"] in seen
+                    ):
+                        raise ValueError("initial message IDs must be unique strings")
+                    seen.add(msg["id"])
+                    self._message(db, "emissions", run_id, msg)
+                    self._event(
+                        db,
+                        run_id,
+                        "message.seeded",
+                        {"id": msg["id"], "digest": digest(msg)},
+                    )
+        return self.resume(run_id)
+
+    def _frontier(self, db, run_id, wf):
+        emissions = [
+            json.loads(row[0])
+            for row in db.execute(
+                "SELECT data FROM emissions WHERE run_id=? ORDER BY id", (run_id,)
+            )
+        ]
+        visited = set(
+            map(
+                tuple,
+                db.execute("SELECT tick,node FROM stages WHERE run_id=?", (run_id,)),
+            )
+        )
+        ranks = validate_ranks(wf["topology"])
+        routes = defaultdict(list)
+        for edge in wf["topology"]["routes"]:
+            routes[edge["from"]].append(edge)
+        candidates = set()
+        for m in emissions:
+            for edge in routes[m["source"]]:
+                tick = m["tick"] + edge.get("delay", 0)
+                node = edge["to"].split(".", 1)[0]
+                limit = min(
+                    wf["max_ticks"], wf["topology"].get("max_ticks", wf["max_ticks"])
+                )
+                if tick <= limit and (tick, node) not in visited:
+                    candidates.add((tick, ranks[node], node))
+        if not candidates:
+            return False
+        first = min(candidates)[:2]
+        for tick, rank, node in sorted(candidates):
+            if (tick, rank) != first:
+                break
+            messages = route_to(wf, node, tick, emissions)
+            db.execute("INSERT INTO stages VALUES(?,?,?)", (run_id, tick, node))
+            if not messages:
+                continue
+            grouped = defaultdict(list)
+            for msg in messages:
+                target, port = msg["target"].split(".", 1)
+                if target != node or msg["run_id"] != run_id:
+                    raise ValueError("mismatched router delivery")
+                self._message(db, "deliveries", run_id, msg)
+                grouped[port].append(msg["payload"])
+            inputs = {
+                port: vals[0] if len(vals) == 1 else vals
+                for port, vals in grouped.items()
+            }
+            call = digest([run_id, tick, node])
+            spec = wf["adapters"][node]
+            kind = spec["kind"]
+            role = kind if kind in {"human", "worker"} else "adapter"
+            expiry = (
+                time.time() + spec["expires_after"] if "expires_after" in spec else None
+            )
+            db.execute(
+                """INSERT INTO calls(id,run_id,node,tick,role,state,inputs,spec,expires)
+                       VALUES(?,?,?,?,?,?,?,?,?)""",
+                (
+                    call,
+                    run_id,
+                    node,
+                    tick,
+                    role,
+                    "ready" if role == "adapter" else "pending",
+                    encode(inputs),
+                    encode(spec),
+                    expiry,
+                ),
+            )
+            self._event(
+                db,
+                run_id,
+                "call.created",
+                {
+                    "call": call,
+                    "participant": node,
+                    "tick": tick,
+                    "inputs": inputs,
+                    "input_messages": {m["id"]: digest(m) for m in messages},
+                },
+            )
+        return True
+
+    @staticmethod
+    def _safe_retry(row):
+        spec = json.loads(row["spec"])
+        return spec.get("idempotent") is True or spec["kind"] in {
+            "gnn",
+            "gnn-discrete",
+            "discrete",
+        }
+
+    def _expire(self, db, run_id):
+        now = time.time()
+        calls = db.execute(
+            """SELECT * FROM calls WHERE run_id=? AND state IN
+                           ('pending','claimed','running','ready','uncertain')""",
+            (run_id,),
+        ).fetchall()
+        for row in calls:
+            state = None
+            if row["state"] == "uncertain":
+                continue
+            if row["expires"] is not None and row["expires"] <= now:
+                external = (
+                    row["state"] == "running"
+                    and json.loads(row["spec"])["kind"] != "gnn"
+                ) or (row["state"] == "claimed" and row["role"] == "worker")
+                state = "uncertain" if external else "expired"
+            elif row["lease"] is not None and row["lease"] <= now:
+                if row["state"] == "claimed" and row["role"] == "human":
+                    state = "pending"
+                elif row["state"] in ("running", "claimed"):
+                    spec = json.loads(row["spec"])
+                    if self._safe_retry(row) and row["attempt"] < spec.get(
+                        "max_attempts", 2
+                    ):
+                        state = "ready" if row["role"] == "adapter" else "pending"
+                    else:
+                        state = "uncertain"
+            if state:
+                db.execute(
+                    "UPDATE calls SET state=?,lease=NULL,actor=NULL,token=NULL WHERE id=?",
+                    (state, row["id"]),
+                )
+                self._event(
+                    db,
+                    run_id,
+                    f"call.{state}",
+                    {"call": row["id"], "reason": "deadline or lease elapsed"},
+                )
+
+    def _advance(self, db, run_id):
+        run = self._run(db, run_id)
+        if run["state"] in {"completed", "cancelled", "failed"}:
+            return []
+        wf = json.loads(run["workflow"])
+        self._expire(db, run_id)
+        while True:
+            rows = db.execute(
+                "SELECT * FROM calls WHERE run_id=? AND state!='done' ORDER BY id",
+                (run_id,),
+            ).fetchall()
+            if rows:
+                break
+            if not self._frontier(db, run_id, wf):
+                self._set_state(db, run_id, "completed")
+                return []
+        if any(r["state"] in {"failed", "rejected", "expired"} for r in rows):
+            self._set_state(db, run_id, "failed")
+            return []
+        if any(r["state"] == "uncertain" for r in rows):
+            self._set_state(db, run_id, "uncertain")
+            return []
+        slots = wf["max_parallel"] - sum(r["state"] == "running" for r in rows)
+        ready = [r for r in rows if r["state"] == "ready"][: max(0, slots)]
+        if not ready:
+            self._set_state(
+                db,
+                run_id,
+                "running" if any(r["state"] == "running" for r in rows) else "waiting",
+            )
+            return []
+        self._set_state(db, run_id, "running")
+        work = []
+        for row in ready:
+            token = str(uuid.uuid4())
+            spec = json.loads(row["spec"])
+            lease = max(spec.get("lease_seconds", 120), spec.get("timeout", 30) + 5)
+            db.execute(
+                "UPDATE calls SET state='running',lease=?,attempt=attempt+1,token=? WHERE id=?",
+                (time.time() + lease, token, row["id"]),
+            )
+            self._event(
+                db,
+                run_id,
+                "call.dispatched",
+                {"call": row["id"], "attempt": row["attempt"] + 1},
+            )
+            work.append((row["id"], token, spec, json.loads(row["inputs"])))
+        return work
+
+    def _set_state(self, db, run_id, state):
+        if self._run(db, run_id)["state"] != state:
+            db.execute("UPDATE runs SET state=? WHERE id=?", (state, run_id))
+            self._event(db, run_id, f"run.{state}", {})
+
+    def resume(self, run_id):
+        while True:
+            try:
+                with self._tx(True) as db:
+                    work = self._advance(db, run_id)
+            except (ValueError, OSError) as exc:
+                with self._tx(True) as db:
+                    self._run(db, run_id)
+                    self._event(db, run_id, "routing.failed", {"error": str(exc)})
+                    self._set_state(db, run_id, "failed")
+                break
+            if not work:
+                break
+            with ThreadPoolExecutor(max_workers=len(work)) as pool:
+                list(pool.map(self._invoke, work))
+        return self.status(run_id)
+
+    def _invoke(self, item):
+        call, token, spec, inputs = item
+        try:
+            outputs = adapters.invoke(spec, inputs, call_id=call)
+            error = None
+        except Exception as exc:
+            outputs = None
+            error = exc
+        with self._tx(True) as db:
+            row = db.execute("SELECT * FROM calls WHERE id=?", (call,)).fetchone()
+            if (
+                row["expires"] is not None
+                and row["expires"] <= time.time()
+                and row["state"] == "running"
+            ):
+                self._expire(db, row["run_id"])
+                row = db.execute("SELECT * FROM calls WHERE id=?", (call,)).fetchone()
+            if row["token"] != token or row["state"] != "running":
+                if row["state"] == "uncertain":
+                    self._event(
+                        db,
+                        row["run_id"],
+                        "call.late_response",
+                        {
+                            "call": call,
+                            "outputs": outputs,
+                            "error": str(error) if error else None,
+                        },
+                    )
+                return
+            if error is None:
+                try:
+                    self._complete(db, row, outputs)
+                    return
+                except (ValueError, TypeError) as exc:
+                    error = exc
+            ambiguous = isinstance(error, adapters.AmbiguousCall)
+            retry = (
+                ambiguous
+                and self._safe_retry(row)
+                and row["attempt"] < spec.get("max_attempts", 2)
+            )
+            state = "ready" if retry else "uncertain" if ambiguous else "failed"
+            db.execute(
+                "UPDATE calls SET state=?,error=?,lease=NULL,token=NULL WHERE id=?",
+                (state, str(error), call),
+            )
+            self._event(
+                db, row["run_id"], f"call.{state}", {"call": call, "error": str(error)}
+            )
+
+    def _complete(self, db, row, outputs):
+        if not isinstance(outputs, dict):
+            raise ValueError("outputs must be an object keyed by output port")
+        wf = json.loads(self._run(db, row["run_id"])["workflow"])
+        ports = next(
+            p["ports"] for p in wf["topology"]["participants"] if p["id"] == row["node"]
+        )
+        for key, value in outputs.items():
+            if key not in ports or ports[key]["direction"] != "out":
+                raise ValueError(f"unknown output {row['node']}.{key}")
+            expected = ports[key]["schema"]
+            valid = {
+                "string": isinstance(value, str),
+                "boolean": type(value) is bool,
+                "number": type(value) in (int, float),
+                "integer": type(value) is int,
+                "array": isinstance(value, list),
+                "object": isinstance(value, dict),
+                "any": True,
+            }
+            if isinstance(expected, str) and not valid.get(expected, False):
+                raise ValueError(f"{row['node']}.{key} requires {expected}")
+        # Validate serializability for every port before writing the first emission.
+        encoded = encode(outputs)
+        incoming = [
+            json.loads(r[0])
+            for r in db.execute(
+                "SELECT data FROM deliveries WHERE run_id=? ORDER BY rowid",
+                (row["run_id"],),
+            )
+        ]
+        parents = [
+            m
+            for m in incoming
+            if m["target"].split(".", 1)[0] == row["node"] and m["tick"] == row["tick"]
+        ]
+        evidence = sorted(
+            {e for m in parents for e in m.get("evidence_ids", [m["id"]])}
+        )
+        emitted = {}
+        outbound = []
+        for port, value in outputs.items():
+            message = {
+                "id": digest([row["id"], port]),
+                "run_id": row["run_id"],
+                "source": f"{row['node']}.{port}",
+                "tick": row["tick"],
+                "payload": value,
+                "parents": [m["id"] for m in parents],
+                "evidence_ids": evidence,
+            }
+            emitted[message["id"]] = digest(message)
+            outbound.append(message)
+        if outbound:
+            validate_envelopes(wf, outbound)
+        for message in outbound:
+            self._message(db, "emissions", row["run_id"], message)
+        db.execute(
+            "UPDATE calls SET state='done',outputs=?,lease=NULL,token=NULL,error=NULL WHERE id=?",
+            (encoded, row["id"]),
+        )
+        self._event(
+            db,
+            row["run_id"],
+            "call.completed",
+            {"call": row["id"], "outputs": outputs, "emissions": emitted},
+        )
+
+    def cancel(self, run_id):
+        with self._tx(True) as db:
+            run = self._run(db, run_id)
+            if run["state"] not in {"cancelled", "completed", "failed"}:
+                db.execute(
+                    """UPDATE calls SET state='cancelled',token=NULL,lease=NULL WHERE run_id=?
+                           AND state NOT IN ('done','failed','expired','rejected')""",
+                    (run_id,),
+                )
+                self._set_state(db, run_id, "cancelled")
+        return self.status(run_id)
+
+    def _public_call(self, row):
+        spec = json.loads(row["spec"])
+        return dict(
+            id=row["id"],
+            run_id=row["run_id"],
+            participant=row["node"],
+            tick=row["tick"],
+            role=row["role"],
+            state=row["state"],
+            inputs=json.loads(row["inputs"]),
+            spec=spec,
+            outputs=json.loads(row["outputs"]) if row["outputs"] is not None else None,
+            assigned_to=spec.get("assigned_to"),
+            actor=row["actor"],
+            attempt=row["attempt"],
+            lease=row["lease"],
+            expires=row["expires"],
+            error=row["error"],
+        )
+
+    def _view(self, db, run_id):
+        run = self._run(db, run_id)
+        return {
+            "id": run_id,
+            "state": run["state"],
+            "workflow_sha256": run["hash"],
+            "calls": [
+                self._public_call(r)
+                for r in db.execute(
+                    "SELECT * FROM calls WHERE run_id=? ORDER BY tick,node", (run_id,)
+                )
+            ],
+            "deliveries": [
+                json.loads(r[0])
+                for r in db.execute(
+                    "SELECT data FROM deliveries WHERE run_id=? ORDER BY rowid",
+                    (run_id,),
+                )
+            ],
+        }
+
+    def status(self, run_id):
+        with self._tx() as db:
+            return self._view(db, run_id)
+
+    def replay(self, run_id):
+        with self._tx() as db:
+            result = self._view(db, run_id)
+            result["events"] = [
+                dict(
+                    seq=r["seq"],
+                    kind=r["kind"],
+                    data=json.loads(r["data"]),
+                    created=r["created"],
+                )
+                for r in db.execute(
+                    "SELECT * FROM events WHERE run_id=? ORDER BY seq", (run_id,)
+                )
+            ]
+            result["emissions"] = [
+                json.loads(r[0])
+                for r in db.execute(
+                    "SELECT data FROM emissions WHERE run_id=? ORDER BY rowid",
+                    (run_id,),
+                )
+            ]
+            # Check retained responses and routed artifacts against the run journal.
+            run = self._run(db, run_id)
+            workflow = json.loads(run["workflow"])
+            if digest(workflow) != run["hash"]:
+                raise ValueError("workflow snapshot checksum mismatch")
+            prev = None
+            expected_inputs, expected_outputs, deliveries, emissions = {}, {}, {}, {}
+            replay_state = "running"
+            expected_calls = {}
+            transitions = {
+                "task.claimed": "claimed",
+                "call.dispatched": "running",
+                "task.rejected": "rejected",
+                "call.ready": "ready",
+                "call.pending": "pending",
+                "call.expired": "expired",
+                "call.failed": "failed",
+                "call.uncertain": "uncertain",
+            }
+            for event in db.execute(
+                "SELECT * FROM events WHERE run_id=? ORDER BY seq", (run_id,)
+            ):
+                kind, value = event["kind"], json.loads(event["data"])
+                prev = digest([prev, run_id, kind, value, event["created"]])
+                if prev != event["checksum"]:
+                    raise ValueError("journal checksum mismatch")
+                if kind == "run.created":
+                    if value["workflow_sha256"] != run["hash"]:
+                        raise ValueError("journal workflow digest mismatch")
+                elif kind.startswith("run."):
+                    replay_state = kind.partition(".")[2]
+                    if replay_state == "cancelled":
+                        for entry in expected_calls.values():
+                            if entry["state"] not in {
+                                "done",
+                                "failed",
+                                "expired",
+                                "rejected",
+                            }:
+                                entry["state"] = "cancelled"
+                elif kind == "call.created":
+                    spec = workflow["adapters"][value["participant"]]
+                    role = (
+                        spec["kind"]
+                        if spec["kind"] in {"human", "worker"}
+                        else "adapter"
+                    )
+                    expected_calls[value["call"]] = dict(
+                        participant=value["participant"],
+                        tick=value["tick"],
+                        role=role,
+                        spec=spec,
+                        state="ready" if role == "adapter" else "pending",
+                    )
+                    expected_inputs[value["call"]] = value["inputs"]
+                    deliveries.update(value["input_messages"])
+                elif kind == "call.completed":
+                    expected_calls[value["call"]]["state"] = "done"
+                    expected_outputs[value["call"]] = value["outputs"]
+                    emissions.update(value["emissions"])
+                elif kind in transitions:
+                    expected_calls[value["call"]]["state"] = transitions[kind]
+                elif kind == "call.reconciled" and value["retry"]:
+                    call = expected_calls[value["call"]]
+                    call["state"] = "ready" if call["role"] == "adapter" else "pending"
+                elif kind == "message.seeded":
+                    emissions[value["id"]] = value["digest"]
+            actual_calls = {
+                c["id"]: {
+                    key: c[key]
+                    for key in ("participant", "tick", "role", "spec", "state")
+                }
+                for c in result["calls"]
+            }
+            if not prev or actual_calls != expected_calls:
+                raise ValueError("recorded call state disagrees with journal replay")
+            recorded_inputs = {c["id"]: c["inputs"] for c in result["calls"]}
+            recorded_outputs = {
+                c["id"]: c["outputs"] for c in result["calls"] if c["state"] == "done"
+            }
+            actual_deliveries = {m["id"]: digest(m) for m in result["deliveries"]}
+            actual_emissions = {m["id"]: digest(m) for m in result["emissions"]}
+            if (
+                replay_state,
+                expected_inputs,
+                expected_outputs,
+                deliveries,
+                emissions,
+            ) != (
+                run["state"],
+                recorded_inputs,
+                recorded_outputs,
+                actual_deliveries,
+                actual_emissions,
+            ):
+                raise ValueError("recorded state disagrees with journal replay")
+            result.update(
+                integrity="verified",
+                journal_sha256=prev,
+                recorded_outputs=expected_outputs,
+            )
+            return result
+
+    def tasks(self, role, actor=None):
+        if role not in {"human", "worker"}:
+            raise ValueError("unknown participant role")
+        with self._tx(True) as db:
+            for run in db.execute(
+                """SELECT DISTINCT c.run_id FROM calls c JOIN runs r ON c.run_id=r.id
+                                WHERE c.role=? AND r.state IN ('running','waiting','uncertain')""",
+                (role,),
+            ).fetchall():
+                self._expire(db, run[0])
+            rows = db.execute(
+                """SELECT c.* FROM calls c JOIN runs r ON c.run_id=r.id WHERE c.role=?
+                              AND r.state IN ('running','waiting') AND c.state IN ('pending','claimed')
+                              ORDER BY c.tick,c.id""",
+                (role,),
+            )
+            return [
+                self._public_call(r)
+                for r in rows
+                if actor is None
+                or (
+                    json.loads(r["spec"]).get("assigned_to") in (None, actor)
+                    and r["actor"] in (None, actor)
+                )
+            ]
+
+    def _task(self, db, call, role, actor):
+        if role not in {"human", "worker"} or not isinstance(actor, str) or not actor:
+            raise ValueError("participant role and actor are required")
+        row = db.execute(
+            "SELECT * FROM calls WHERE id=? AND role=?", (call, role)
+        ).fetchone()
+        if row is None or json.loads(row["spec"]).get("assigned_to") not in (
+            None,
+            actor,
+        ):
+            raise ValueError("unknown task for actor")
+        return row
+
+    def claim(self, call_id, role, actor, lease_seconds=60):
+        if type(lease_seconds) is not int or not 1 <= lease_seconds <= 86400:
+            raise ValueError("lease_seconds must be between 1 and 86400")
+        with self._tx(True) as db:
+            row = self._task(db, call_id, role, actor)
+            now = time.time()
+            if self._run(db, row["run_id"])["state"] not in {"running", "waiting"}:
+                raise ValueError("run is not accepting claims")
+            if row["expires"] is not None and row["expires"] <= now:
+                raise ValueError("task expired")
+            if (
+                row["state"] == "claimed"
+                and row["actor"] == actor
+                and row["lease"] > now
+            ):
+                db.execute(
+                    "UPDATE calls SET lease=? WHERE id=?",
+                    (now + lease_seconds, call_id),
+                )
+                return self._public_call(self._task(db, call_id, role, actor))
+            if row["state"] != "pending":
+                raise ValueError("task is not available; refresh task list")
+            db.execute(
+                "UPDATE calls SET state='claimed',actor=?,lease=?,attempt=attempt+1 WHERE id=?",
+                (actor, now + lease_seconds, call_id),
+            )
+            self._event(
+                db, row["run_id"], "task.claimed", {"call": call_id, "actor": actor}
+            )
+            return self._public_call(self._task(db, call_id, role, actor))
+
+    def _decide(self, call_id, role, actor, outputs, reason):
+        with self._tx(True) as db:
+            row = self._task(db, call_id, role, actor)
+            run_id = row["run_id"]
+            finalized = "done" if reason is None else "rejected"
+            same = (
+                row["outputs"] == encode(outputs)
+                if reason is None
+                else row["error"] == reason
+            )
+            previously_accepted = (
+                row["state"] == finalized and row["actor"] == actor and same
+            )
+            if not previously_accepted:
+                if self._run(db, run_id)["state"] not in {"waiting", "running"}:
+                    raise ValueError("run is not accepting responses")
+                if row["expires"] is not None and row["expires"] <= time.time():
+                    raise ValueError("task expired")
+                if (
+                    row["state"] != "claimed"
+                    or row["actor"] != actor
+                    or row["lease"] <= time.time()
+                ):
+                    raise ValueError("an active claim by this actor is required")
+                if reason is None:
+                    self._complete(db, row, outputs)
+                else:
+                    db.execute(
+                        "UPDATE calls SET state='rejected',error=?,lease=NULL WHERE id=?",
+                        (reason, call_id),
+                    )
+                self._event(
+                    db, run_id, f"task.{finalized}", {"call": call_id, "actor": actor}
+                )
+        return self.resume(run_id)
+
+    def respond(self, call_id, role, actor, outputs):
+        return self._decide(call_id, role, actor, outputs, None)
+
+    def reject(self, call_id, role, actor, reason):
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError("a rejection reason is required")
+        return self._decide(call_id, role, actor, None, reason)
+
+    def reconcile(self, call_id, outputs=None, retry=False):
+        with self._tx(True) as db:
+            row = db.execute("SELECT * FROM calls WHERE id=?", (call_id,)).fetchone()
+            if row is None or row["state"] != "uncertain":
+                raise ValueError("call must be uncertain")
+            if retry:
+                ttl = json.loads(row["spec"]).get("expires_after")
+                db.execute(
+                    "UPDATE calls SET state=?,error=NULL,actor=NULL,expires=? WHERE id=?",
+                    (
+                        "ready" if row["role"] == "adapter" else "pending",
+                        time.time() + ttl if ttl else None,
+                        call_id,
+                    ),
+                )
+            else:
+                self._complete(db, row, outputs)
+            self._event(
+                db, row["run_id"], "call.reconciled", {"call": call_id, "retry": retry}
+            )
+            run_id = row["run_id"]
+        return self.resume(run_id)
+
+    def active(self):
+        with self._tx() as db:
+            return [
+                r[0]
+                for r in db.execute("""SELECT id FROM runs WHERE state IN
+                    ('running','waiting','uncertain') ORDER BY id""")
+            ]

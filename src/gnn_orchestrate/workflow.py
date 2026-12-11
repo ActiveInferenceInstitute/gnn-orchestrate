@@ -1,0 +1,283 @@
+"""Immutable workflow snapshots and the gnn-router process boundary."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+
+
+def encode(value):
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+
+
+def digest(value):
+    return hashlib.sha256(encode(value).encode()).hexdigest()
+
+
+def _router(command, topology, assets, messages=None, options=()):
+    executable = os.environ.get("GNN_ROUTER_BIN", "gnn-router")
+    with tempfile.TemporaryDirectory(prefix="gnn-run-") as tmp:
+        root = Path(tmp)
+        for name, data in assets.items():
+            dest = root / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(base64.b64decode(data, validate=True))
+        file = root / "topology.json"
+        file.write_text(encode(topology), encoding="utf-8")
+        try:
+            call = subprocess.run(
+                [executable, command, str(file), *options],
+                input=encode(messages) if messages is not None else "",
+                text=True,
+                capture_output=True,
+                timeout=90,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise ValueError(f"could not run gnn-router {command}: {exc}") from exc
+        if call.returncode:
+            raise ValueError(
+                f"router {command}: {(call.stderr or call.stdout).strip()[:1800]}"
+            )
+        try:
+            return json.loads(call.stdout)
+        except ValueError as exc:
+            raise ValueError(f"router {command} returned invalid JSON") from exc
+
+
+def snapshot(file):
+    path = Path(file).resolve()
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or data.get("schema") != "gnn-workflow/v1":
+        raise ValueError("expected gnn-workflow/v1")
+    topo = data.get("topology")
+    topodir = path.parent
+    if isinstance(topo, str):
+        topofile = topodir / topo
+        topo = json.loads(topofile.read_text(encoding="utf-8"))
+        topodir = topofile.parent
+    if not isinstance(topo, dict):
+        raise ValueError("topology must be an object or JSON file path")
+    assets = {}
+    bindings = {}
+    for participant in topo.get("participants", []):
+        model = participant.get("model", {})
+        if not isinstance(model, dict):
+            raise ValueError("topology participant model must be an object")
+        binding = {}
+        for key in ("source", "record"):
+            ref = model.get(key)
+            if not isinstance(ref, str):
+                continue
+            dep = topodir / ref
+            content = dep.read_bytes()
+            asset = f"assets/{hashlib.sha256(content).hexdigest()}/{dep.name}"
+            assets[asset] = base64.b64encode(content).decode("ascii")
+            model[key] = asset
+            binding[key] = (
+                json.loads(content)
+                if key == "record"
+                else "sha256:" + hashlib.sha256(content).hexdigest()
+            )
+        if "source" in binding and "record" not in binding:
+            # Freeze the real reader output once so future resumes can use the same extraction.
+            with tempfile.TemporaryDirectory() as directory:
+                source = Path(directory) / Path(model["source"]).name
+                source.write_bytes(base64.b64decode(assets[model["source"]]))
+                cmd = [
+                    os.environ.get("GNN_ROUTER_BIN", "gnn-router"),
+                    "describe-model",
+                    str(source),
+                ]
+                found = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+                if found.returncode:
+                    raise ValueError("upstream GNN reader failed to snapshot source")
+                binding["record"] = json.loads(found.stdout)
+            raw = encode(binding["record"]).encode()
+            asset = f"assets/{hashlib.sha256(raw).hexdigest()}/record.json"
+            assets[asset] = base64.b64encode(raw).decode("ascii")
+            model["record"] = asset
+        bindings[participant["id"]] = binding
+    adapters = data.get("adapters")
+    if not isinstance(adapters, dict):
+        raise ValueError("adapters must be a participant-to-adapter map")
+    participants = {p["id"]: p for p in topo.get("participants", [])}
+    ids = set(participants)
+    if set(adapters) - ids:
+        raise ValueError("adapter assigned to an unknown participant")
+    targets = {r["to"].split(".", 1)[0] for r in topo.get("routes", [])}
+    if targets - adapters.keys():
+        raise ValueError(f"missing adapters: {sorted(targets - adapters.keys())}")
+    for node, spec in adapters.items():
+        if not isinstance(spec, dict) or not isinstance(spec.get("kind"), str):
+            raise ValueError("each adapter must declare a kind")
+        kind = spec["kind"]
+        if kind not in {"human", "worker", "gnn", "exec", "http", "ollama", "openai"}:
+            raise ValueError(f"unrecognized adapter kind for {node}: {kind}")
+        if kind == "exec" and not (
+            isinstance(spec.get("argv"), list)
+            and spec["argv"]
+            and all(isinstance(arg, str) for arg in spec["argv"])
+        ):
+            raise ValueError(f"exec participant {node} requires an argv array")
+        if kind in {"http", "ollama", "openai"} and not isinstance(
+            spec.get("url"), str
+        ):
+            raise ValueError(f"{kind} participant {node} requires a URL")
+        if any(key in spec for key in ("token", "api_key", "password")):
+            raise ValueError("supply token_env to reference participant credentials")
+        if "idempotent" in spec and type(spec["idempotent"]) is not bool:
+            raise ValueError("idempotent must be a boolean")
+        if spec["kind"] in {"human", "worker"} and "response_schema" not in spec:
+            spec["response_schema"] = {
+                "type": "object",
+                "properties": {
+                    name: (
+                        {}
+                        if port.get("schema") == "any"
+                        else {"type": port.get("schema")}
+                    )
+                    for name, port in participants[node]["ports"].items()
+                    if port.get("direction") == "out"
+                },
+                "additionalProperties": False,
+            }
+        if spec["kind"] == "gnn":
+            for key in ("record", "model"):
+                if isinstance(spec.get(key), str):
+                    spec[key] = json.loads(
+                        (path.parent / spec[key]).read_text(encoding="utf-8")
+                    )
+            binding = bindings.get(node, {})
+            record = spec.get("model")
+            if binding and not isinstance(record, dict):
+                raise ValueError(
+                    f"model adapter for {node} needs its bound model record"
+                )
+            if "record" in binding and digest(record) != digest(binding["record"]):
+                raise ValueError(
+                    f"adapter record differs from the topology record on {node}"
+                )
+            if (
+                "source" in binding
+                and record.get("source", {}).get("sha256") != binding["source"]
+            ):
+                raise ValueError(
+                    f"adapter record differs from the topology source on {node}"
+                )
+        if "timeout" in spec and (
+            type(spec["timeout"]) not in (float, int) or not 0 < spec["timeout"] <= 3600
+        ):
+            raise ValueError("timeout must be a positive number up to 3600 seconds")
+        for key in ("max_attempts", "lease_seconds", "expires_after"):
+            if key in spec and (type(spec[key]) is not int or spec[key] < 1):
+                raise ValueError(f"{key} must be a positive integer")
+    _router("validate", topo, assets)
+    initial = data.get("initial", [])
+    if not isinstance(initial, list) or not initial:
+        raise ValueError("initial must contain at least one outbound envelope")
+    ports = {
+        f"{p['id']}.{name}"
+        for p in topo["participants"]
+        for name, port in p["ports"].items()
+        if port["direction"] == "out"
+    }
+    for item in initial:
+        if (
+            not isinstance(item, dict)
+            or item.get("source") not in ports
+            or "payload" not in item
+        ):
+            raise ValueError("initial message must bind a declared output and payload")
+        if type(item.get("tick", 0)) is not int or item.get("tick", 0) < 0:
+            raise ValueError("initial tick must be a nonnegative integer")
+    limit = data.get("max_ticks", topo.get("max_ticks", 100))
+    if type(limit) is not int or not 0 <= limit <= 1000000:
+        raise ValueError("max_ticks must be a nonnegative integer up to 1000000")
+    if any(m.get("tick", 0) > limit for m in initial):
+        raise ValueError("initial tick exceeds max_ticks")
+    parallel = data.get("max_parallel", 4)
+    if type(parallel) is not int or not 1 <= parallel <= 32:
+        raise ValueError("max_parallel must be between 1 and 32")
+    validate_ranks(topo)
+    result = dict(
+        schema="gnn-workflow/v1",
+        topology=topo,
+        adapters=adapters,
+        initial=initial,
+        max_ticks=limit,
+        max_parallel=parallel,
+        assets=assets,
+    )
+    seeds = [
+        {
+            **item,
+            "id": item.get("id", f"initial-{i}"),
+            "run_id": "validation",
+            "tick": item.get("tick", 0),
+        }
+        for i, item in enumerate(initial)
+    ]
+    validate_envelopes(result, seeds)
+    encode(result)
+    return result
+
+
+def validate_envelopes(workflow, messages):
+    return _router(
+        "validate-envelopes", workflow["topology"], workflow["assets"], messages
+    )
+
+
+def validate_ranks(topo):
+    pending = {p["id"]: set() for p in topo["participants"]}
+    for edge in topo["routes"]:
+        if edge.get("delay", 0) == 0:
+            pending[edge["to"].split(".", 1)[0]].add(edge["from"].split(".", 1)[0])
+    ranks = {}
+    while pending:
+        ready = {
+            node: parents
+            for node, parents in pending.items()
+            if parents <= ranks.keys()
+        }
+        if not ready:
+            raise ValueError("zero-delay routes contain a cycle")
+        for node, parents in ready.items():
+            ranks[node] = max((ranks[p] for p in parents), default=-1) + 1
+            del pending[node]
+    return ranks
+
+
+def route_to(workflow, participant, tick, emissions):
+    topo = workflow["topology"]
+    routes = [r for r in topo["routes"] if r["to"].split(".", 1)[0] == participant]
+    selected = [
+        m
+        for m in emissions
+        if any(
+            m["source"] == r["from"] and m["tick"] + r.get("delay", 0) == tick
+            for r in routes
+        )
+    ]
+    routed = _router(
+        "route",
+        topo,
+        workflow["assets"],
+        selected,
+        ("--participant", participant, "--tick", str(tick)),
+    )
+    if not isinstance(routed, list):
+        raise ValueError("router returned a non-array of deliveries")
+    return routed

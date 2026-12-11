@@ -1,0 +1,141 @@
+import json
+import threading
+import unittest
+import urllib.error
+import urllib.request
+
+from gnn_orchestrate.web import make_server
+
+
+class Tasks:
+    def __init__(self):
+        self.calls = []
+
+    def tasks(self, role, actor):
+        self.calls.append(("list", role, actor))
+        return [
+            {
+                "id": "task-1",
+                "run_id": "r1",
+                "participant": "review",
+                "state": "pending",
+                "inputs": {"x": 3},
+                "spec": {"question": "Confirm?", "concealed": "do not send"},
+            }
+        ]
+
+    def claim(self, call_id, role, actor, lease_seconds):
+        self.calls.append(("claim", call_id, role, actor, lease_seconds))
+        return {"id": call_id, "state": "claimed"}
+
+    def respond(self, call_id, role, actor, outputs):
+        self.calls.append(("respond", call_id, role, actor, outputs))
+        return {"id": call_id, "state": "done"}
+
+    def reject(self, call_id, role, actor, reason):
+        self.calls.append(("reject", call_id, role, actor, reason))
+        return {"id": call_id, "state": "rejected"}
+
+
+class InboxTests(unittest.TestCase):
+    def setUp(self):
+        self.store = Tasks()
+        env = {
+            "GNN_HUMAN_TOKEN": "one",
+            "GNN_WORKER_TOKEN": "two",
+            "ALICE_TOKEN": "three",
+            "GNN_INBOX_BINDINGS": json.dumps(
+                [{"role": "human", "actor": "alice", "token_env": "ALICE_TOKEN"}]
+            ),
+        }
+        self.server = make_server(self.store, port=0, environ=env)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.thread.join()
+        self.server.server_close()
+
+    def request(self, path, token=None, body=None):
+        headers = {"Authorization": "Bearer " + token} if token else {}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(
+            self.url + path,
+            headers=headers,
+            data=json.dumps(body).encode() if body is not None else None,
+        )
+        try:
+            response = urllib.request.urlopen(req)
+        except urllib.error.HTTPError as exc:
+            response = exc
+        with response:
+            return response.status, response.read()
+
+    def test_human_inbox(self):
+        self.assertIn(b"Human inbox", self.request("/inbox")[1])
+        self.assertIn(b"encodeURIComponent", self.request("/inbox.js")[1])
+        status, data = self.request("/api/human/tasks", "three")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(data)["tasks"][0]["question"], "Confirm?")
+        self.assertNotIn(b"concealed", data)
+        self.assertEqual(self.store.calls[-1], ("list", "human", "alice"))
+        path = "/api/human/tasks/task-1"
+        self.assertEqual(self.request(path + "/claim", "three", {})[0], 200)
+        self.assertEqual(
+            self.store.calls[-1], ("claim", "task-1", "human", "alice", 60)
+        )
+        self.assertEqual(
+            self.request(path + "/respond", "three", {"outputs": {"decision": "go"}})[
+                0
+            ],
+            200,
+        )
+        self.assertEqual(
+            self.store.calls[-1],
+            ("respond", "task-1", "human", "alice", {"decision": "go"}),
+        )
+        self.assertEqual(
+            self.request(path + "/reject", "three", {"reason": "no evidence"})[0], 200
+        )
+        self.assertEqual(
+            self.store.calls[-1], ("reject", "task-1", "human", "alice", "no evidence")
+        )
+
+    def test_credential_scope(self):
+        self.assertEqual(self.request("/api/worker/tasks")[0], 401)
+        self.assertEqual(self.request("/api/worker/tasks", "invalid")[0], 401)
+        self.assertEqual(self.request("/api/worker/tasks", "one")[0], 403)
+        self.assertEqual(
+            self.request("/api/human/tasks/task-1/respond", "two", {"outputs": {}})[0],
+            403,
+        )
+        self.assertEqual(self.store.calls, [])
+        self.assertEqual(self.request("/api/worker/tasks", "two")[0], 200)
+        self.assertEqual(self.store.calls[-1], ("list", "worker", "worker"))
+
+    def test_invalid_operation_input(self):
+        path = "/api/worker/tasks/task-1"
+        for action, value in [
+            ("claim", {"lease_seconds": False}),
+            ("claim", {"lease_seconds": -1}),
+            ("respond", {"outputs": []}),
+            ("reject", {"reason": " "}),
+        ]:
+            with self.subTest(action=action, value=value):
+                self.assertEqual(
+                    self.request(path + "/" + action, "two", value)[0], 400
+                )
+        self.assertEqual(self.store.calls, [])
+
+    def test_ambiguous_identity_bindings_fail_at_startup(self):
+        with self.assertRaisesRegex(ValueError, "distinct"):
+            make_server(
+                self.store,
+                port=0,
+                environ={"GNN_HUMAN_TOKEN": "same", "GNN_WORKER_TOKEN": "same"},
+            )
+        with self.assertRaisesRegex(ValueError, "binding"):
+            make_server(self.store, port=0, environ={})
