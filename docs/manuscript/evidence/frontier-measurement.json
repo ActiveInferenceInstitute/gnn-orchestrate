@@ -1,0 +1,43 @@
+{
+  "python": "3.15.2",
+  "system": "Linux",
+  "sqlite": "3.53.1",
+  "experiments": [
+    {
+      "emissions": 64,
+      "repeats": 15,
+      "selected": 1,
+      "median_ms": {
+        "full_scan_ms": 0.27871,
+        "indexed_ms": 0.03387
+      },
+      "query_plan": [
+        "SEARCH emissions USING INDEX emission_source_tick (run_id=? AND <expr>=? AND <expr>=?)"
+      ]
+    },
+    {
+      "emissions": 1024,
+      "repeats": 15,
+      "selected": 1,
+      "median_ms": {
+        "full_scan_ms": 5.2611,
+        "indexed_ms": 0.10067
+      },
+      "query_plan": [
+        "SEARCH emissions USING INDEX emission_source_tick (run_id=? AND <expr>=? AND <expr>=?)"
+      ]
+    },
+    {
+      "emissions": 8192,
+      "repeats": 15,
+      "selected": 1,
+      "median_ms": {
+        "full_scan_ms": 45.22278,
+        "indexed_ms": 0.12837
+      },
+      "query_plan": [
+        "SEARCH emissions USING INDEX emission_source_tick (run_id=? AND <expr>=? AND <expr>=?)"
+      ]
+    }
+  ]
+}

@@ -4,14 +4,17 @@ Run a network of Generalized Notation Notation models, local programs, HTTP work
 
 ## Install and try a run
 
-Build this project and the private `gnn-router` checkout on Linux using Python 3.14 or 3.15. Install the wheels together into a clean virtual environment. Point `GNN_ROUTER_BIN` to the installed router if its executable is outside your PATH. The coordinator package itself uses the Python standard library.
+Build this project and the matching private `gnn-router` 0.2 checkout on Linux using Python 3.14 or 3.15. Install the wheels together into a clean virtual environment. Point `GNN_ROUTER_BIN` to the installed router if its executable is outside your PATH. The coordinator package itself uses the Python standard library.
 
 ```sh
-uv build
+uv build ../gnn-router --out-dir "$PWD/dist/router"
+uv build . --out-dir "$PWD/dist/coordinator"
 uv venv --python 3.14 .venv
-uv pip install --python .venv/bin/python dist/*.whl ../gnn-router/dist/*.whl
-PATH="$PWD/.venv/bin:$PATH" python examples/acceptance/demonstrate.py all
+uv pip install --no-index --python .venv/bin/python dist/router/*.whl dist/coordinator/*.whl
+PATH="$PWD/.venv/bin:$PATH" .venv/bin/python examples/acceptance/demonstrate.py all
 ```
+
+The two commands build both distributions from source and install their wheels without consulting a package index. See the [documentation guide](docs/README.md) for runtime architecture, human and machine adapters, the methods paper and operational traces.
 
 The demonstrations run a two-model feedback experiment, exercise scientific evidence aggregation, and route a real model result through a loopback LLM protocol fixture, a human review, and an authenticated worker. Retain the workflows and SQLite receipts using `--output NEW_DIRECTORY`. See the [acceptance demonstrations](examples/acceptance/) and [Connector and Categorical research-tool adapters](examples/research-tools/README.md).
 
@@ -24,6 +27,7 @@ gnn-orchestrate validate workflow.json
 gnn-orchestrate --db runs.sqlite run workflow.json --id experiment-001
 gnn-orchestrate --db runs.sqlite status experiment-001
 gnn-orchestrate --db runs.sqlite replay experiment-001
+gnn-orchestrate --db runs.sqlite trace experiment-001 > trace.json
 ```
 
 Independent calls at the same logical tick and dependency level may run concurrently. The default concurrency is four. Set workflow `max_parallel` between 1 and 32. All paths to one participant at a tick are collected before it runs. Delayed edges support feedback, and `max_ticks` bounds a run. A port that intentionally receives several pass-through messages supplies their ordered payloads to the participant. Every delivery retains its envelope and route provenance.

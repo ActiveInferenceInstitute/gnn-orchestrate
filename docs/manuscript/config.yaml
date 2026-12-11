@@ -1,0 +1,12 @@
+title: "Durable orchestration of routed Generalized Notation Notation agents"
+author: Active Inference Institute
+evidence:
+  - examples/acceptance/models/beacon.gnn.md
+  - examples/acceptance/models/relay.gnn.md
+  - examples/acceptance/fixtures.py
+  - examples/acceptance/demonstrate.py
+  - tests/fixtures/e2b3e77-waiting.sql
+  - scripts/benchmark_frontier.py
+  - docs/manuscript/evidence/acceptance.json
+  - docs/manuscript/evidence/frontier-measurement.json
+  - docs/manuscript/evidence/profile.json

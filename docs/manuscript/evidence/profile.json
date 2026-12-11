@@ -1,0 +1,16 @@
+{
+  "tool": "CPython 3.15.2 profiling.sampling",
+  "mode": "wall",
+  "rate_hz": 1000,
+  "duration_s": 1,
+  "requested_samples": 1000,
+  "reported_error_percent": 14.2,
+  "resolved_samples": 858,
+  "full_scan_stack_samples": 641,
+  "indexed_stack_samples": 3,
+  "full_scan_with_json_loads": 324,
+  "workload": {
+    "emissions": 8192,
+    "requested_repeats": 150
+  }
+}

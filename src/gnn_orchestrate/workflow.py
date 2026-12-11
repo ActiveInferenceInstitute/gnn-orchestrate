@@ -10,6 +10,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from .jsonio import loads as strict_loads
+
 
 def encode(value):
     return json.dumps(
@@ -51,21 +53,21 @@ def _router(command, topology, assets, messages=None, options=()):
                 f"router {command}: {(call.stderr or call.stdout).strip()[:1800]}"
             )
         try:
-            return json.loads(call.stdout)
+            return strict_loads(call.stdout)
         except ValueError as exc:
             raise ValueError(f"router {command} returned invalid JSON") from exc
 
 
 def snapshot(file):
     path = Path(file).resolve()
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = strict_loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or data.get("schema") != "gnn-workflow/v1":
         raise ValueError("expected gnn-workflow/v1")
     topo = data.get("topology")
     topodir = path.parent
     if isinstance(topo, str):
         topofile = topodir / topo
-        topo = json.loads(topofile.read_text(encoding="utf-8"))
+        topo = strict_loads(topofile.read_text(encoding="utf-8"))
         topodir = topofile.parent
     if not isinstance(topo, dict):
         raise ValueError("topology must be an object or JSON file path")
@@ -86,7 +88,7 @@ def snapshot(file):
             assets[asset] = base64.b64encode(content).decode("ascii")
             model[key] = asset
             binding[key] = (
-                json.loads(content)
+                strict_loads(content)
                 if key == "record"
                 else "sha256:" + hashlib.sha256(content).hexdigest()
             )
@@ -103,7 +105,7 @@ def snapshot(file):
                 found = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
                 if found.returncode:
                     raise ValueError("upstream GNN reader failed to snapshot source")
-                binding["record"] = json.loads(found.stdout)
+                binding["record"] = strict_loads(found.stdout)
             raw = encode(binding["record"]).encode()
             asset = f"assets/{hashlib.sha256(raw).hexdigest()}/record.json"
             assets[asset] = base64.b64encode(raw).decode("ascii")
@@ -156,7 +158,7 @@ def snapshot(file):
         if spec["kind"] == "gnn":
             for key in ("record", "model"):
                 if isinstance(spec.get(key), str):
-                    spec[key] = json.loads(
+                    spec[key] = strict_loads(
                         (path.parent / spec[key]).read_text(encoding="utf-8")
                     )
             binding = bindings.get(node, {})
@@ -177,9 +179,9 @@ def snapshot(file):
                     f"adapter record differs from the topology source on {node}"
                 )
         if "timeout" in spec and (
-            type(spec["timeout"]) not in (float, int) or not 0 < spec["timeout"] <= 3600
+            type(spec["timeout"]) not in (float, int) or not 0 < spec["timeout"] <= 300
         ):
-            raise ValueError("timeout must be a positive number up to 3600 seconds")
+            raise ValueError("timeout must be a positive number up to 300 seconds")
         for key in ("max_attempts", "lease_seconds", "expires_after"):
             if key in spec and (type(spec[key]) is not int or spec[key] < 1):
                 raise ValueError(f"{key} must be a positive integer")
@@ -210,7 +212,6 @@ def snapshot(file):
     parallel = data.get("max_parallel", 4)
     if type(parallel) is not int or not 1 <= parallel <= 32:
         raise ValueError("max_parallel must be between 1 and 32")
-    validate_ranks(topo)
     result = dict(
         schema="gnn-workflow/v1",
         topology=topo,
@@ -240,23 +241,18 @@ def validate_envelopes(workflow, messages):
     )
 
 
-def validate_ranks(topo):
-    pending = {p["id"]: set() for p in topo["participants"]}
-    for edge in topo["routes"]:
-        if edge.get("delay", 0) == 0:
-            pending[edge["to"].split(".", 1)[0]].add(edge["from"].split(".", 1)[0])
-    ranks = {}
-    while pending:
-        ready = {
-            node: parents
-            for node, parents in pending.items()
-            if parents <= ranks.keys()
-        }
-        if not ready:
-            raise ValueError("zero-delay routes contain a cycle")
-        for node, parents in ready.items():
-            ranks[node] = max((ranks[p] for p in parents), default=-1) + 1
-            del pending[node]
+def router_schedule(workflow):
+    topo = workflow["topology"]
+    envelope = _router("explain", topo, workflow["assets"], options=("--schedule",))
+    ids = {p["id"] for p in topo["participants"]}
+    ranks = envelope.get("ranks") if isinstance(envelope, dict) else None
+    if (
+        not isinstance(ranks, dict)
+        or envelope.get("schema") != "gnn-route-schedule/v1"
+        or set(ranks) != ids
+        or any(type(v) is not int or v < 0 for v in ranks.values())
+    ):
+        raise ValueError("router returned an invalid gnn-route-schedule/v1")
     return ranks
 
 

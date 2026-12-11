@@ -1,0 +1,34 @@
+{
+  "models": {
+    "ringing_probabilities": [
+      0.8,
+      0.8888888888888888,
+      0.8888888888888888
+    ],
+    "terminal_tick": 2,
+    "deliveries": 4
+  },
+  "evidence": {
+    "delivery_count": 5,
+    "bayes": [
+      0.11111111111111109,
+      0.8888888888888888
+    ],
+    "mixture": [
+      0.23333333333333334,
+      0.7666666666666666
+    ],
+    "extension": [
+      0.2,
+      0.8
+    ]
+  },
+  "collaboration": {
+    "terminal_state": "completed",
+    "provider_requests": 1,
+    "calls": 4,
+    "deliveries": 4,
+    "cancelled_run": "cancelled",
+    "expired_task": "expired"
+  }
+}

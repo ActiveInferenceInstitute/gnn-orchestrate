@@ -10,11 +10,14 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from copy import deepcopy
 from pathlib import Path
+from threading import Barrier, Event
 from unittest.mock import patch
 
 from gnn_orchestrate import adapters
+from gnn_orchestrate.jsonio import loads
 from gnn_orchestrate.store import Store
-from gnn_orchestrate.workflow import digest
+from gnn_orchestrate.trace import project
+from gnn_orchestrate.workflow import digest, route_to, snapshot
 
 
 def node(ident, incoming=(), outgoing=()):
@@ -32,6 +35,14 @@ def edge(src, dst, delay=0):
 
 
 def isolated_router(command, topology, assets, messages=None, options=()):
+    if command == "explain" and options == ("--schedule",):
+        ranks = {p["id"]: 0 for p in topology["participants"]}
+        for _ in ranks:
+            for link in topology["routes"]:
+                if not link.get("delay"):
+                    a, b = link["from"].split(".")[0], link["to"].split(".")[0]
+                    ranks[b] = max(ranks[b], ranks[a] + 1)
+        return {"schema": "gnn-route-schedule/v1", "ranks": ranks}
     if command in {"validate", "validate-envelopes"}:
         return {"valid": True}
     _, participant, _, tick = options
@@ -289,6 +300,154 @@ class CoordinatorTests(unittest.TestCase):
         path.write_text(json.dumps(wf))
         with self.assertRaisesRegex(ValueError, "unrecognized adapter"):
             self.store.run(path, "typo")
+
+    def test_strict_json_and_timeouts(self):
+        for doc in (
+            '{"id":1,"id":2}',
+            '[{"payload":1,"payload":2}]',
+            "1e5000",
+            "-Infinity",
+            "NaN",
+        ):
+            with self.assertRaises(ValueError):
+                loads(doc)
+        path = self.human(timeout=300, lease_seconds=3600)
+        snapshot(path)
+        with self.assertRaisesRegex(ValueError, "300"):
+            snapshot(self.human(timeout=301))
+        wf = loads(path.read_text())
+        wf["adapters"]["review"] = {"kind": "gnn", "model": "bad.json"}
+        (self.root / "bad.json").write_text('{"source":1,"source":2}')
+        path.write_text(json.dumps(wf))
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            snapshot(path)
+
+    def test_legacy_waiting_run_migrates_with_unchanged_receipts(self):
+        dbfile = self.root / "legacy.sqlite"
+        with closing(sqlite3.connect(dbfile)) as db:
+            db.executescript(
+                (Path(__file__).parent / "fixtures/e2b3e77-waiting.sql").read_text()
+            )
+        store = Store(dbfile)
+        replay = store.replay("legacy-run")
+        self.assertEqual(
+            replay["journal_sha256"],
+            "ce3321078176ff2c016fce60a4ec77a101895064ce6375c6e66fa463f78b3f89",
+        )
+        call = replay["calls"][0]["id"]
+        self.assertEqual(
+            call, "c948a57cbd039628b712a9075f4be207020c7c00fac27fbf59b5d4650e741e7c"
+        )
+        store.claim(call, "human", "reviewer")
+        store.respond(call, "human", "reviewer", {"answer": True})
+        self.assertEqual(store.replay("legacy-run")["state"], "completed")
+
+    def test_cancel_preempts_routing_and_stale_frontier_is_discarded(self):
+        reached, release = Event(), Event()
+
+        def delayed(*args):
+            reached.set()
+            if not release.wait(10):
+                raise ValueError("test timeout")
+            return route_to(*args)
+
+        with (
+            patch("gnn_orchestrate.store.route_to", side_effect=delayed),
+            ThreadPoolExecutor(2) as pool,
+        ):
+            first = pool.submit(self.store.run, self.human(), "busy")
+            self.assertTrue(reached.wait(5))
+            try:
+                self.assertEqual(
+                    pool.submit(self.store.cancel, "busy").result(2)["state"],
+                    "cancelled",
+                )
+            finally:
+                release.set()
+            self.assertEqual(first.result(3)["calls"], [])
+        self.assertEqual(self.store.replay("busy")["deliveries"], [])
+
+    def test_competing_frontiers_commit_once(self):
+        with patch.object(self.store, "resume"):
+            self.store.run(self.human(), "race")
+        barrier = Barrier(2)
+
+        def delayed(*args):
+            barrier.wait(5)
+            return route_to(*args)
+
+        with (
+            patch("gnn_orchestrate.store.route_to", side_effect=delayed),
+            ThreadPoolExecutor(2) as pool,
+        ):
+            list(pool.map(self.store.resume, ["race", "race"]))
+        replay = self.store.replay("race")
+        self.assertEqual(len(replay["calls"]), 1)
+        self.assertEqual(len(replay["deliveries"]), 1)
+        self.assertEqual(sum(e["kind"] == "call.created" for e in replay["events"]), 1)
+
+    def test_trace_omits_private_payloads_evidence_and_actors(self):
+        file = self.human(assigned_to="private reviewer")
+        wf = loads(file.read_text())
+        wf["initial"][0]["evidence_ids"] = ["private seed"]
+        file.write_text(json.dumps(wf))
+        ident = self.store.run(file, "trace")["calls"][0]["id"]
+        self.store.claim(ident, "human", "private reviewer")
+        self.store.respond(ident, "human", "private reviewer", {"y": 9})
+        trace = project(self.store.replay("trace"))
+        self.assertEqual(trace["schema"], "gnn-run-trace/v1")
+        self.assertEqual(trace["calls"][0]["id"], ident)
+        for key in (
+            "private reviewer",
+            "private seed",
+            "payload",
+            "outputs",
+            "inputs",
+            "assigned_to",
+        ):
+            self.assertNotIn(key, json.dumps(trace))
+
+    def test_cancellation_during_validated_response_discards_late_reply(self):
+        ident = self.store.run(self.human(), "responding")["calls"][0]["id"]
+        self.store.claim(ident, "human", "reviewer")
+        ready, release = Event(), Event()
+
+        def slow_validation(*_args):
+            ready.set()
+            if not release.wait(10):
+                raise ValueError("validation test timeout")
+
+        with (
+            patch(
+                "gnn_orchestrate.store.validate_envelopes", side_effect=slow_validation
+            ),
+            ThreadPoolExecutor(2) as pool,
+        ):
+            reply = pool.submit(
+                self.store.respond, ident, "human", "reviewer", {"y": 4}
+            )
+            self.assertTrue(ready.wait(5))
+            try:
+                self.assertEqual(
+                    pool.submit(self.store.cancel, "responding").result(2)["state"],
+                    "cancelled",
+                )
+            finally:
+                release.set()
+            with self.assertRaises(ValueError):
+                reply.result(3)
+        self.assertEqual(self.store.replay("responding")["recorded_outputs"], {})
+
+    def test_faulty_router_tick_cannot_commit(self):
+        def wrong_time(*args):
+            deliveries = route_to(*args)
+            deliveries[0]["tick"] += 1
+            return deliveries
+
+        with patch("gnn_orchestrate.store.route_to", side_effect=wrong_time):
+            result = self.store.run(self.human(), "wrong-time")
+        self.assertEqual(result["state"], "failed")
+        self.assertFalse(self.store.replay("wrong-time")["deliveries"])
 
     def test_shared_evidence_diamond_rejected_by_actual_router(self):
         executable = os.environ.get("GNN_ROUTER_BIN", "gnn-router")

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import sqlite3
 import time
 import uuid
@@ -11,13 +10,15 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 from . import adapters
+from .frontier import next_inputs
+from .jsonio import loads as strict_loads
 from .workflow import (
     digest,
     encode,
     route_to,
+    router_schedule,
     snapshot,
     validate_envelopes,
-    validate_ranks,
 )
 
 DDL = """
@@ -35,6 +36,17 @@ CREATE TABLE IF NOT EXISTS calls(
  id TEXT PRIMARY KEY,run_id TEXT NOT NULL,node TEXT NOT NULL,tick INTEGER NOT NULL,role TEXT NOT NULL,
  state TEXT NOT NULL,inputs TEXT NOT NULL,spec TEXT NOT NULL,outputs TEXT,actor TEXT,
  attempt INTEGER NOT NULL DEFAULT 0,lease REAL,expires REAL,error TEXT,token TEXT);
+CREATE TABLE IF NOT EXISTS revisions(run_id TEXT PRIMARY KEY, revision INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS schedules(run_id TEXT PRIMARY KEY, data TEXT NOT NULL);
+CREATE TRIGGER IF NOT EXISTS gnn_event_revision AFTER INSERT ON events BEGIN
+ INSERT INTO revisions(run_id,revision) VALUES(NEW.run_id,1) ON CONFLICT(run_id) DO UPDATE SET revision=revision+1;
+END;
+CREATE TRIGGER IF NOT EXISTS gnn_stage_revision AFTER INSERT ON stages BEGIN
+ INSERT INTO revisions(run_id,revision) VALUES(NEW.run_id,1) ON CONFLICT(run_id) DO UPDATE SET revision=revision+1;
+END;
+CREATE INDEX IF NOT EXISTS stages_node_tick ON stages(run_id,node,tick);
+CREATE INDEX IF NOT EXISTS emission_source_tick ON emissions(run_id,json_extract(data,'$.source'),json_extract(data,'$.tick'));
+CREATE INDEX IF NOT EXISTS delivery_tick ON deliveries(run_id,json_extract(data,'$.tick'),json_extract(data,'$.target'));
 CREATE INDEX IF NOT EXISTS calls_run ON calls(run_id,state);
 CREATE INDEX IF NOT EXISTS events_run ON events(run_id,seq);
 """
@@ -48,7 +60,7 @@ class Store:
         db = self._connect()
         try:
             db.execute("PRAGMA journal_mode=WAL")
-            db.executescript(DDL)
+            db.executescript("BEGIN IMMEDIATE;\n" + DDL + "\nCOMMIT;")
         finally:
             db.close()
 
@@ -134,45 +146,56 @@ class Store:
                     )
         return self.resume(run_id)
 
-    def _frontier(self, db, run_id, wf):
-        emissions = [
-            json.loads(row[0])
-            for row in db.execute(
-                "SELECT data FROM emissions WHERE run_id=? ORDER BY id", (run_id,)
+    @staticmethod
+    def _revision(db, run_id):
+        row = db.execute(
+            "SELECT revision FROM revisions WHERE run_id=?", (run_id,)
+        ).fetchone()
+        return row[0] if row else 0
+
+    def _route_frontier(self, run_id, revision, wf):
+        # Only the original rank schedule and matching logical-time slices are needed.
+        with self._tx() as db:
+            row = db.execute(
+                "SELECT data FROM schedules WHERE run_id=?", (run_id,)
+            ).fetchone()
+        ranks = strict_loads(row[0]) if row else router_schedule(wf)
+        with self._tx() as db:
+            if self._revision(db, run_id) != revision:
+                return
+            batches = next_inputs(db, run_id, wf, ranks)
+        routed = {
+            (tick, node): route_to(wf, node, tick, emissions)
+            for (tick, node), emissions in batches.items()
+        }
+        with self._tx(True) as db:
+            if self._revision(db, run_id) != revision:
+                return
+            db.execute(
+                "INSERT OR IGNORE INTO schedules VALUES(?,?)", (run_id, encode(ranks))
             )
-        ]
-        visited = set(
-            map(
-                tuple,
-                db.execute("SELECT tick,node FROM stages WHERE run_id=?", (run_id,)),
-            )
-        )
-        ranks = validate_ranks(wf["topology"])
-        routes = defaultdict(list)
-        for edge in wf["topology"]["routes"]:
-            routes[edge["from"]].append(edge)
-        candidates = set()
-        for m in emissions:
-            for edge in routes[m["source"]]:
-                tick = m["tick"] + edge.get("delay", 0)
-                node = edge["to"].split(".", 1)[0]
-                limit = min(
-                    wf["max_ticks"], wf["topology"].get("max_ticks", wf["max_ticks"])
-                )
-                if tick <= limit and (tick, node) not in visited:
-                    candidates.add((tick, ranks[node], node))
-        if not candidates:
-            return False
-        first = min(candidates)[:2]
-        for tick, rank, node in sorted(candidates):
-            if (tick, rank) != first:
-                break
-            messages = route_to(wf, node, tick, emissions)
+            if not routed:
+                self._set_state(db, run_id, "completed")
+                return
+            self._store_frontier(db, run_id, wf, routed)
+
+    def _store_frontier(self, db, run_id, wf, routed):
+        for (tick, node), messages in routed.items():
             db.execute("INSERT INTO stages VALUES(?,?,?)", (run_id, tick, node))
             if not messages:
                 continue
             grouped = defaultdict(list)
             for msg in messages:
+                if (
+                    not isinstance(msg, dict)
+                    or type(msg.get("tick")) is not int
+                    or msg["tick"] != tick
+                    or not isinstance(msg.get("target"), str)
+                    or "." not in msg["target"]
+                ):
+                    raise ValueError(
+                        "router returned an invalid delivery for the frontier"
+                    )
                 target, port = msg["target"].split(".", 1)
                 if target != node or msg["run_id"] != run_id:
                     raise ValueError("mismatched router delivery")
@@ -216,11 +239,10 @@ class Store:
                     "input_messages": {m["id"]: digest(m) for m in messages},
                 },
             )
-        return True
 
     @staticmethod
     def _safe_retry(row):
-        spec = json.loads(row["spec"])
+        spec = strict_loads(row["spec"])
         return spec.get("idempotent") is True or spec["kind"] in {
             "gnn",
             "gnn-discrete",
@@ -241,14 +263,14 @@ class Store:
             if row["expires"] is not None and row["expires"] <= now:
                 external = (
                     row["state"] == "running"
-                    and json.loads(row["spec"])["kind"] != "gnn"
+                    and strict_loads(row["spec"])["kind"] != "gnn"
                 ) or (row["state"] == "claimed" and row["role"] == "worker")
                 state = "uncertain" if external else "expired"
             elif row["lease"] is not None and row["lease"] <= now:
                 if row["state"] == "claimed" and row["role"] == "human":
                     state = "pending"
                 elif row["state"] in ("running", "claimed"):
-                    spec = json.loads(row["spec"])
+                    spec = strict_loads(row["spec"])
                     if self._safe_retry(row) and row["attempt"] < spec.get(
                         "max_attempts", 2
                     ):
@@ -271,18 +293,14 @@ class Store:
         run = self._run(db, run_id)
         if run["state"] in {"completed", "cancelled", "failed"}:
             return []
-        wf = json.loads(run["workflow"])
+        wf = strict_loads(run["workflow"])
         self._expire(db, run_id)
-        while True:
-            rows = db.execute(
-                "SELECT * FROM calls WHERE run_id=? AND state!='done' ORDER BY id",
-                (run_id,),
-            ).fetchall()
-            if rows:
-                break
-            if not self._frontier(db, run_id, wf):
-                self._set_state(db, run_id, "completed")
-                return []
+        rows = db.execute(
+            "SELECT * FROM calls WHERE run_id=? AND state!='done' ORDER BY id",
+            (run_id,),
+        ).fetchall()
+        if not rows:
+            return {"revision": self._revision(db, run_id), "workflow": wf}
         if any(r["state"] in {"failed", "rejected", "expired"} for r in rows):
             self._set_state(db, run_id, "failed")
             return []
@@ -302,7 +320,7 @@ class Store:
         work = []
         for row in ready:
             token = str(uuid.uuid4())
-            spec = json.loads(row["spec"])
+            spec = strict_loads(row["spec"])
             lease = max(spec.get("lease_seconds", 120), spec.get("timeout", 30) + 5)
             db.execute(
                 "UPDATE calls SET state='running',lease=?,attempt=attempt+1,token=? WHERE id=?",
@@ -314,7 +332,7 @@ class Store:
                 "call.dispatched",
                 {"call": row["id"], "attempt": row["attempt"] + 1},
             )
-            work.append((row["id"], token, spec, json.loads(row["inputs"])))
+            work.append((row["id"], token, spec, strict_loads(row["inputs"])))
         return work
 
     def _set_state(self, db, run_id, state):
@@ -324,15 +342,19 @@ class Store:
 
     def resume(self, run_id):
         while True:
-            try:
-                with self._tx(True) as db:
-                    work = self._advance(db, run_id)
-            except (ValueError, OSError) as exc:
-                with self._tx(True) as db:
-                    self._run(db, run_id)
-                    self._event(db, run_id, "routing.failed", {"error": str(exc)})
-                    self._set_state(db, run_id, "failed")
-                break
+            with self._tx(True) as db:
+                work = self._advance(db, run_id)
+            if isinstance(work, dict):
+                try:
+                    self._route_frontier(run_id, work["revision"], work["workflow"])
+                except (ValueError, OSError, KeyError) as exc:
+                    with self._tx(True) as db:
+                        if self._revision(db, run_id) == work["revision"]:
+                            self._event(
+                                db, run_id, "routing.failed", {"error": str(exc)}
+                            )
+                            self._set_state(db, run_id, "failed")
+                continue
             if not work:
                 break
             with ThreadPoolExecutor(max_workers=len(work)) as pool:
@@ -343,6 +365,7 @@ class Store:
         call, token, spec, inputs = item
         try:
             outputs = adapters.invoke(spec, inputs, call_id=call)
+            prepared = self._prepare_outputs(call, outputs)
             error = None
         except Exception as exc:
             outputs = None
@@ -371,7 +394,7 @@ class Store:
                 return
             if error is None:
                 try:
-                    self._complete(db, row, outputs)
+                    self._complete(db, row, outputs, prepared)
                     return
                 except (ValueError, TypeError) as exc:
                     error = exc
@@ -390,10 +413,24 @@ class Store:
                 db, row["run_id"], f"call.{state}", {"call": call, "error": str(error)}
             )
 
-    def _complete(self, db, row, outputs):
+    def _prepare_outputs(self, call, outputs):
+        with self._tx() as db:
+            row = db.execute("SELECT * FROM calls WHERE id=?", (call,)).fetchone()
+            if row is None:
+                raise ValueError("unknown call")
+            wf = strict_loads(self._run(db, row["run_id"])["workflow"])
+            parents = [
+                strict_loads(r[0])
+                for r in db.execute(
+                    """SELECT data FROM deliveries WHERE run_id=? AND json_extract(data,'$.tick')=?
+                   AND substr(json_extract(data,'$.target'),1,instr(json_extract(data,'$.target'),'.')-1)=?
+                   ORDER BY rowid""",
+                    (row["run_id"], row["tick"], row["node"]),
+                )
+            ]
+
         if not isinstance(outputs, dict):
             raise ValueError("outputs must be an object keyed by output port")
-        wf = json.loads(self._run(db, row["run_id"])["workflow"])
         ports = next(
             p["ports"] for p in wf["topology"]["participants"] if p["id"] == row["node"]
         )
@@ -414,18 +451,6 @@ class Store:
                 raise ValueError(f"{row['node']}.{key} requires {expected}")
         # Validate serializability for every port before writing the first emission.
         encoded = encode(outputs)
-        incoming = [
-            json.loads(r[0])
-            for r in db.execute(
-                "SELECT data FROM deliveries WHERE run_id=? ORDER BY rowid",
-                (row["run_id"],),
-            )
-        ]
-        parents = [
-            m
-            for m in incoming
-            if m["target"].split(".", 1)[0] == row["node"] and m["tick"] == row["tick"]
-        ]
         evidence = sorted(
             {e for m in parents for e in m.get("evidence_ids", [m["id"]])}
         )
@@ -445,6 +470,10 @@ class Store:
             outbound.append(message)
         if outbound:
             validate_envelopes(wf, outbound)
+        return encoded, outbound, emitted
+
+    def _complete(self, db, row, outputs, prepared):
+        encoded, outbound, emitted = prepared
         for message in outbound:
             self._message(db, "emissions", row["run_id"], message)
         db.execute(
@@ -471,7 +500,7 @@ class Store:
         return self.status(run_id)
 
     def _public_call(self, row):
-        spec = json.loads(row["spec"])
+        spec = strict_loads(row["spec"])
         return dict(
             id=row["id"],
             run_id=row["run_id"],
@@ -479,9 +508,11 @@ class Store:
             tick=row["tick"],
             role=row["role"],
             state=row["state"],
-            inputs=json.loads(row["inputs"]),
+            inputs=strict_loads(row["inputs"]),
             spec=spec,
-            outputs=json.loads(row["outputs"]) if row["outputs"] is not None else None,
+            outputs=strict_loads(row["outputs"])
+            if row["outputs"] is not None
+            else None,
             assigned_to=spec.get("assigned_to"),
             actor=row["actor"],
             attempt=row["attempt"],
@@ -503,7 +534,7 @@ class Store:
                 )
             ],
             "deliveries": [
-                json.loads(r[0])
+                strict_loads(r[0])
                 for r in db.execute(
                     "SELECT data FROM deliveries WHERE run_id=? ORDER BY rowid",
                     (run_id,),
@@ -522,7 +553,7 @@ class Store:
                 dict(
                     seq=r["seq"],
                     kind=r["kind"],
-                    data=json.loads(r["data"]),
+                    data=strict_loads(r["data"]),
                     created=r["created"],
                 )
                 for r in db.execute(
@@ -530,7 +561,7 @@ class Store:
                 )
             ]
             result["emissions"] = [
-                json.loads(r[0])
+                strict_loads(r[0])
                 for r in db.execute(
                     "SELECT data FROM emissions WHERE run_id=? ORDER BY rowid",
                     (run_id,),
@@ -538,7 +569,7 @@ class Store:
             ]
             # Check retained responses and routed artifacts against the run journal.
             run = self._run(db, run_id)
-            workflow = json.loads(run["workflow"])
+            workflow = strict_loads(run["workflow"])
             if digest(workflow) != run["hash"]:
                 raise ValueError("workflow snapshot checksum mismatch")
             prev = None
@@ -558,7 +589,7 @@ class Store:
             for event in db.execute(
                 "SELECT * FROM events WHERE run_id=? ORDER BY seq", (run_id,)
             ):
-                kind, value = event["kind"], json.loads(event["data"])
+                kind, value = event["kind"], strict_loads(event["data"])
                 prev = digest([prev, run_id, kind, value, event["created"]])
                 if prev != event["checksum"]:
                     raise ValueError("journal checksum mismatch")
@@ -660,7 +691,7 @@ class Store:
                 for r in rows
                 if actor is None
                 or (
-                    json.loads(r["spec"]).get("assigned_to") in (None, actor)
+                    strict_loads(r["spec"]).get("assigned_to") in (None, actor)
                     and r["actor"] in (None, actor)
                 )
             ]
@@ -671,7 +702,7 @@ class Store:
         row = db.execute(
             "SELECT * FROM calls WHERE id=? AND role=?", (call, role)
         ).fetchone()
-        if row is None or json.loads(row["spec"]).get("assigned_to") not in (
+        if row is None or strict_loads(row["spec"]).get("assigned_to") not in (
             None,
             actor,
         ):
@@ -710,6 +741,15 @@ class Store:
             return self._public_call(self._task(db, call_id, role, actor))
 
     def _decide(self, call_id, role, actor, outputs, reason):
+        prepared = None
+        if reason is None:
+            with self._tx() as db:
+                row = self._task(db, call_id, role, actor)
+                if not (row["state"] in {"claimed", "done"} and row["actor"] == actor):
+                    raise ValueError("an active claim by this actor is required")
+                completed = row["state"] == "done"
+            if not completed:
+                prepared = self._prepare_outputs(call_id, outputs)
         with self._tx(True) as db:
             row = self._task(db, call_id, role, actor)
             run_id = row["run_id"]
@@ -734,7 +774,7 @@ class Store:
                 ):
                     raise ValueError("an active claim by this actor is required")
                 if reason is None:
-                    self._complete(db, row, outputs)
+                    self._complete(db, row, outputs, prepared)
                 else:
                     db.execute(
                         "UPDATE calls SET state='rejected',error=?,lease=NULL WHERE id=?",
@@ -754,12 +794,21 @@ class Store:
         return self._decide(call_id, role, actor, None, reason)
 
     def reconcile(self, call_id, outputs=None, retry=False):
+        prepared = None
+        if not retry:
+            with self._tx() as db:
+                row = db.execute(
+                    "SELECT state FROM calls WHERE id=?", (call_id,)
+                ).fetchone()
+                if row is None or row["state"] != "uncertain":
+                    raise ValueError("call must be uncertain")
+            prepared = self._prepare_outputs(call_id, outputs)
         with self._tx(True) as db:
             row = db.execute("SELECT * FROM calls WHERE id=?", (call_id,)).fetchone()
             if row is None or row["state"] != "uncertain":
                 raise ValueError("call must be uncertain")
             if retry:
-                ttl = json.loads(row["spec"]).get("expires_after")
+                ttl = strict_loads(row["spec"]).get("expires_after")
                 db.execute(
                     "UPDATE calls SET state=?,error=NULL,actor=NULL,expires=? WHERE id=?",
                     (
@@ -769,7 +818,7 @@ class Store:
                     ),
                 )
             else:
-                self._complete(db, row, outputs)
+                self._complete(db, row, outputs, prepared)
             self._event(
                 db, row["run_id"], "call.reconciled", {"call": call_id, "retry": retry}
             )

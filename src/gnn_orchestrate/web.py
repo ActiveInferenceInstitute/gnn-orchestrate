@@ -10,6 +10,8 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlsplit
 
+from .jsonio import loads as strict_loads
+
 LIMIT = 1024 * 1024
 TASK_PATH = re.compile(
     r"/api/(human|worker)/tasks(?:/([^/]+)/(claim|respond|reject))?\Z"
@@ -145,7 +147,7 @@ def _bindings(environ):
     entries = [
         (role, role, f"GNN_{role.upper()}_TOKEN") for role in ("human", "worker")
     ]
-    configured = json.loads(environ.get("GNN_INBOX_BINDINGS", "[]"))
+    configured = strict_loads(environ.get("GNN_INBOX_BINDINGS", "[]"))
     if not isinstance(configured, list):
         raise InboxConfigError("GNN_INBOX_BINDINGS must be a list")
     for item in configured:
@@ -287,11 +289,7 @@ def make_server(store, host="127.0.0.1", port=8080, *, environ=None):
             if not 0 <= size <= LIMIT:
                 return self.reply(413, {"error": "body exceeds 1 MiB"})
             try:
-
-                def invalid(value):
-                    raise ValueError("invalid JSON constant")
-
-                body = json.loads(self.rfile.read(size), parse_constant=invalid)
+                body = strict_loads(self.rfile.read(size))
             except ValueError, UnicodeError:
                 return self.reply(400, {"error": "invalid JSON"})
             if not isinstance(body, dict):

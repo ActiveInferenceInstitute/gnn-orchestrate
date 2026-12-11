@@ -8,7 +8,9 @@ import sys
 from threading import Event, Thread
 
 from . import __version__
+from .jsonio import loads as strict_loads
 from .store import Store
+from .trace import project
 from .workflow import digest, snapshot
 
 
@@ -23,7 +25,7 @@ def parser():
     run = sub.add_parser("run")
     run.add_argument("workflow")
     run.add_argument("--id", dest="run_id")
-    for name in ("status", "resume", "cancel", "replay"):
+    for name in ("status", "resume", "cancel", "replay", "trace"):
         sub.add_parser(name).add_argument("run_id")
     tasks = sub.add_parser("tasks")
     tasks.add_argument("--role", choices=("worker", "human"), required=True)
@@ -36,13 +38,13 @@ def parser():
         if name == "claim":
             cmd.add_argument("--lease-seconds", type=int, default=60)
         elif name == "respond":
-            cmd.add_argument("--outputs", type=json.loads, required=True)
+            cmd.add_argument("--outputs", type=strict_loads, required=True)
         else:
             cmd.add_argument("--reason", required=True)
     cmd = sub.add_parser("reconcile")
     cmd.add_argument("call_id")
     options = cmd.add_mutually_exclusive_group(required=True)
-    options.add_argument("--outputs", type=json.loads)
+    options.add_argument("--outputs", type=strict_loads)
     options.add_argument("--retry", action="store_true")
     server = sub.add_parser("serve")
     server.add_argument("--host", default="127.0.0.1")
@@ -86,6 +88,8 @@ def main(argv=None):
             elif args.command == "serve":
                 serve(store, args.host, args.port)
                 return 0
+            elif args.command == "trace":
+                result = project(store.replay(args.run_id))
             elif args.command in {"replay", "resume", "status", "cancel"}:
                 result = getattr(store, args.command)(args.run_id)
             elif args.command == "tasks":

@@ -19,6 +19,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from .jsonio import loads as strict_loads
+
 LIMIT = 1024 * 1024
 RECORD_LIMIT = 16 * LIMIT
 
@@ -38,10 +40,7 @@ def _encode(value: Any) -> bytes:
 
 
 def _decode(value: bytes | bytearray) -> Any:
-    def invalid(constant: str) -> None:
-        raise ValueError(f"invalid JSON number {constant}")
-
-    return json.loads(value, parse_constant=invalid)
+    return strict_loads(value)
 
 
 def _index(value: Any, size: int, name: str) -> int:
