@@ -162,7 +162,8 @@ def study(args):
         "catalog assets differ from the curated reference",
     )
     fresh = invoke(args.core_python, "-m", "gnn.model_record", source)
-    encode(folder / "live-core-record.json", fresh)
+    live_record = folder / "live-core-record.json"
+    encode(live_record, fresh)
     if args.expected_core_commit:
         require(
             fresh["gnn"]["commit"] == args.expected_core_commit,
@@ -208,9 +209,21 @@ def study(args):
         converted["outcome"] in {"ok", "ok_with_warnings"} and converted["artifacts"],
         "connector produced no diagram",
     )
+    reader_tools = [
+        tool for tool in converted.get("tools", []) if tool["name"] == "gnn"
+    ]
+    require(
+        len(reader_tools) == 1
+        and reader_tools[0]["version"] == fresh["gnn"]["version"]
+        and reader_tools[0].get("commit") == fresh["gnn"].get("commit"),
+        "connector used a different GNN reader",
+    )
+    for artifact in converted["artifacts"]:
+        path = folder / "diagram" / artifact["name"]
+        require(sha(path) == artifact["hash"], "diagram artifact checksum differs")
     encode(folder / "conversion.json", converted)
 
-    workflow = make_workflow(source, record, ref)
+    workflow = make_workflow(source, live_record, ref)
     encode(folder / "workflow.json", workflow)
     coordinator = ("gnn-orchestrate", "--db", folder / "study.sqlite")
     run = invoke(*coordinator, "run", folder / "workflow.json")
