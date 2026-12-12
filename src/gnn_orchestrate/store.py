@@ -16,6 +16,7 @@ from .jsonio import loads as strict_loads
 from .workflow import (
     digest,
     encode,
+    qualify_standalone_model,
     route_frontiers,
     router_contract,
     snapshot,
@@ -328,6 +329,7 @@ class Store:
             return []
         self._set_state(db, run_id, "running")
         work = []
+        bound = {p["id"] for p in wf["topology"]["participants"] if p.get("model")}
         for row in ready:
             token = str(uuid.uuid4())
             spec = strict_loads(row["spec"])
@@ -342,7 +344,10 @@ class Store:
                 "call.dispatched",
                 {"call": row["id"], "attempt": row["attempt"] + 1},
             )
-            work.append((row["id"], token, spec, strict_loads(row["inputs"])))
+            standalone = spec["kind"] == "gnn" and row["node"] not in bound
+            work.append(
+                (row["id"], token, spec, strict_loads(row["inputs"]), standalone)
+            )
         return work
 
     def _set_state(self, db, run_id, state):
@@ -375,8 +380,11 @@ class Store:
         return True
 
     def _invoke(self, item):
-        call, token, spec, inputs = item
+        call, token, spec, inputs, standalone = item
         try:
+            # Previously persisted runs may predate admission checks for standalone models.
+            if standalone:
+                qualify_standalone_model(spec)
             outputs = adapters.invoke(spec, inputs, call_id=call)
             prepared = self._prepare_outputs(call, outputs)
             error = None
