@@ -11,3 +11,14 @@ The `gnn-run-trace/v1` object includes the state, journal and workflow digests, 
 Provider request bodies, prompts, model values, raw evidence IDs, actor identities, credentials and failure messages are omitted. Evidence and parent references are deterministic per-run hashes. Declared port names, participant names, run IDs and timestamps are visible. Share or alias these names with the intended audience in mind.
 
 Use `replay` on the operator host for full retained evidence and responses. The exporter first verifies replay integrity, including compatibility with baseline journal receipts, then produces the reduced trace. See the [versioned schema](../src/gnn_orchestrate/schemas/trace.schema.json).
+
+## Exporting selected model beliefs for visualization
+
+Use explicit source ports to export labeled probabilities from a verified journal. Each publisher must be a completed GNN model call with matching frozen source bytes and model record. At least one publication is required for every selected port.
+
+```sh
+gnn-orchestrate --db runs.sqlite export-beliefs beacon-run \
+  --port beacon.belief --port relay.belief > selected-beliefs.json
+```
+
+The `gnn-belief-series/v2` document records the selected ports, run ID, workflow and journal digests, then samples ordered by logical tick and source. Every sample carries its publisher, source digest, state labels and probabilities. Concurrent publishers may share a tick and may declare different state alphabets. The optional `--include-inputs` flag also exports the action or observation index actually supplied to the model. Omitted inputs remain absent. Select only ports suitable for the intended audience. The separate `trace` command continues to return a payload-free view.

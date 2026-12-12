@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "gnn-orchestrate"
-version = "0.2.0"
+version = "2026.12.12"
 description = "Durable coordination of routed GNN models, services and human decisions"
 requires-python = ">=3.14"
 license = "Apache-2.0"
@@ -13,6 +13,10 @@ readme = "README.md"
 authors = [{name = "Active Inference Institute"}]
 dependencies = []
 
+[project.urls]
+Repository = "https://github.com/ActiveInferenceInstitute/gnn-orchestrate"
+Issues = "https://github.com/ActiveInferenceInstitute/gnn-orchestrate/issues"
+
 [project.scripts]
 gnn-orchestrate = "gnn_orchestrate.cli:main"
 
@@ -20,4 +24,4 @@ gnn-orchestrate = "gnn_orchestrate.cli:main"
 packages = ["src/gnn_orchestrate"]
 
 [tool.hatch.build.targets.sdist]
-include = [".github/GNN.md", ".github/gnn-pin.json", "src", "scripts", "tests", "examples", "docs", "AGENTS.md", "README.md", "LICENSE", "run.sh", "pyproject.toml", "uv.lock"]
+include = [".github/GNN.md", ".github/gnn-pin.json", "src", "scripts", "tests", "examples", "docs", "AGENTS.md", "README.md", "LICENSE", "CITATION.cff", "CHANGELOG.md", "run.sh", "pyproject.toml", "uv.lock"]

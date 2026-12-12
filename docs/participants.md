@@ -54,3 +54,7 @@ Send an Authorization bearer header on every API request. Substitute `human` or 
 | `POST /api/ROLE/tasks/ID/reject` | Send `{"reason":"…"}` while the actor holds the lease. |
 
 POST requests take an application/json body. A scoped worker task may supply an `operation` label. Claims enforce role and assignee. A second actor racing the winner receives a conflict. Successful submissions return the accepted task ID. To recover an interrupted submission, retry the identical response under the same actor. The coordinator deduplicates an identical completed decision.
+
+## Attributing evidence to individual outputs
+
+By default every output inherits all of its call's input deliveries and evidence IDs. A participant whose outputs depend on distinct inputs can declare `"output_lineage": {"estimate_a": ["reading_a"], "estimate_b": ["reading_b"]}` in its adapter definition. Each list names distinct declared inputs. The call must actually receive those inputs before it can emit the corresponding output. Outputs omitted from the map keep all-input ancestry. This declaration is a scientific claim about the adapter's implementation and should be reviewed alongside its code. An output using both readings must retain both ancestries.
