@@ -10,3 +10,5 @@ evidence:
   - docs/manuscript/evidence/acceptance.json
   - docs/manuscript/evidence/frontier-measurement.json
   - docs/manuscript/evidence/profile.json
+  - tests/test_coordinator.py
+  - tests/test_acceptance.py
