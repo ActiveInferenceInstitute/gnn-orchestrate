@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples" / "acceptance"
@@ -113,7 +114,7 @@ class AcceptanceTests(unittest.TestCase):
             for names in (["beacon.belief", "beacon.belief"], ["experiment.lamp"]):
                 with self.assertRaises(ValueError):
                     store.export_beliefs("export", names)
-            with sqlite3.connect(store.path) as db:
+            with closing(sqlite3.connect(store.path)) as db, db:
                 db.execute("update events set checksum='tampered' where seq=1")
             with self.assertRaisesRegex(ValueError, "checksum"):
                 store.export_beliefs("export", ports)
