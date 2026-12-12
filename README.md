@@ -2,7 +2,28 @@
 
 Run a network of Generalized Notation Notation models, local programs, HTTP workers, LLMs, and human reviewers from one Linux coordinator. SQLite retains the workflow, model artifacts, calls, deliveries and evidence journal between processes. The coordinator calls the separately installed `gnn-router` executable to validate and route typed messages.
 
-## Install and try a run
+## Install a release
+
+Use Python 3.14 or 3.15 on Linux and an authenticated GitHub CLI with
+access to [Orchestrate releases](https://github.com/ActiveInferenceInstitute/gnn-orchestrate/releases)
+and [Router releases](https://github.com/ActiveInferenceInstitute/gnn-router/releases).
+Select an Orchestrate release tag with a matching Router release. Put the
+same environment's executables on PATH so Orchestrate can find Router.
+The source walkthrough below is available before the first release.
+
+```sh
+repo=ActiveInferenceInstitute/gnn-orchestrate
+tag="$(gh release view --repo "$repo" --json tagName --jq .tagName)"
+downloads="$(mktemp -d)"
+gh release download "$tag" --repo "$repo" --pattern 'gnn_orchestrate-*-py3-none-any.whl' --dir "$downloads"
+gh release download "$tag" --repo ActiveInferenceInstitute/gnn-router \
+  --pattern 'gnn_router-*-py3-none-any.whl' --dir "$downloads"
+uv venv --python 3.14 .venv
+uv pip install --no-index --python .venv/bin/python "$downloads"/*.whl
+export PATH="$PWD/.venv/bin:$PATH"
+```
+
+## Run the demonstrations from source
 
 Build this project and the matching `gnn-router` 2026.12.12 checkout on Linux using Python 3.14 or 3.15. Install the wheels together into a clean virtual environment. Point `GNN_ROUTER_BIN` to the installed router if its executable is outside your PATH. The coordinator package itself uses the Python standard library.
 
@@ -14,7 +35,7 @@ uv pip install --no-index --python .venv/bin/python dist/router/*.whl dist/coord
 PATH="$PWD/.venv/bin:$PATH" .venv/bin/python examples/acceptance/demonstrate.py all
 ```
 
-The two commands build both distributions from source and install their wheels without consulting a package index. See the [documentation guide](docs/README.md) for runtime architecture, human and machine adapters, the methods paper and operational traces.
+This walkthrough builds both distributions from source checkouts and installs the local wheels. See the [documentation guide](docs/README.md) for runtime architecture, human and machine adapters, the methods paper and operational traces.
 
 The demonstrations run a two-model feedback experiment, exercise scientific evidence aggregation, and route a real model result through a loopback LLM protocol fixture, a human review, and an authenticated worker. Retain the workflows and SQLite receipts using `--output NEW_DIRECTORY`. See the [acceptance demonstrations](examples/acceptance/) and [Connector and Categorical research-tool adapters](examples/research-tools/README.md).
 
@@ -59,3 +80,5 @@ Run `PYTHON=python3.14 ./run.sh` and repeat with `python3.15`. Put the installed
 The software is licensed under Apache-2.0.
 
 See [trace and belief exports](docs/traces.md) to publish labeled probabilities from selected model outputs. [Changes](CHANGELOG.md) and [citation metadata](CITATION.cff) accompany the calendar-versioned distributions.
+
+[Contributing](https://github.com/ActiveInferenceInstitute/.github/blob/main/CONTRIBUTING.md) · [Security policy](https://github.com/ActiveInferenceInstitute/.github/blob/main/SECURITY.md)
