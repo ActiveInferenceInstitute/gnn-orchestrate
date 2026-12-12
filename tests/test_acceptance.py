@@ -117,3 +117,45 @@ class AcceptanceTests(unittest.TestCase):
                 db.execute("update events set checksum='tampered' where seq=1")
             with self.assertRaisesRegex(ValueError, "checksum"):
                 store.export_beliefs("export", ports)
+
+    def test_standalone_models_use_router_profile_at_admission_and_dispatch(self):
+        import tempfile
+        from unittest.mock import patch
+
+        from gnn_orchestrate.store import Store
+
+        if not shutil.which(os.environ.get("GNN_ROUTER_BIN", "gnn-router")):
+            self.skipTest("requires the installed router")
+        with patch.object(sys, "path", [str(EXAMPLES), *sys.path]):
+            from fixtures import beacon_experiment
+        wf = beacon_experiment()
+        for participant in wf["topology"]["participants"]:
+            participant.pop("model", None)
+            for port in participant["ports"].values():
+                port.pop("variable", None)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "workflow.json"
+            store = Store(Path(tmp) / "run.sqlite")
+            path.write_text(json.dumps(wf))
+            self.assertEqual(store.run(path, "valid")["state"], "completed")
+            wf["adapters"]["beacon"]["model"]["gnn"] = {
+                "version": "2026.12.12",
+                "commit": None,
+            }
+            path.write_text(json.dumps(wf))
+            with self.assertRaisesRegex(ValueError, "router describe-model"):
+                store.run(path, "unsupported")
+            with self.assertRaisesRegex(ValueError, "unknown run"):
+                store.status("unsupported")
+
+            # An older coordinator may already have admitted this record.
+            with (
+                patch("gnn_orchestrate.workflow.qualify_standalone_model"),
+                patch.object(store, "resume"),
+            ):
+                store.run(path, "historical")
+            with patch("gnn_orchestrate.adapters.invoke") as invoke:
+                result = store.resume("historical")
+            self.assertEqual(result["state"], "failed")
+            invoke.assert_not_called()
+            self.assertEqual(store.replay("historical")["recorded_outputs"], {})
