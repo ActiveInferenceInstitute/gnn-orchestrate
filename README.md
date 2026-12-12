@@ -18,6 +18,8 @@ The two commands build both distributions from source and install their wheels w
 
 The demonstrations run a two-model feedback experiment, exercise scientific evidence aggregation, and route a real model result through a loopback LLM protocol fixture, a human review, and an authenticated worker. Retain the workflows and SQLite receipts using `--output NEW_DIRECTORY`. See the [acceptance demonstrations](examples/acceptance/) and [Connector and Categorical research-tool adapters](examples/research-tools/README.md).
 
+For a two-observation experiment reproduced by both PyMDP and RxInfer, run the [controlled filtering study](examples/controlled-study/README.md). It includes the categorical analysis, diagram and loss report, journal-verified beliefs, and an offline figure.
+
 ## Describe and run a workflow
 
 A workflow uses `gnn-workflow/v1`. Supply an inline topology or its path, a map of destination participant IDs to adapter configurations, and initial outbound messages. An initial source needs only a declared output port. Relative topology model paths resolve against the topology file. GNN adapter model paths resolve against the workflow file. The coordinator freezes their contents and verifies that a model-bound adapter uses the matching record. Operator-managed programs, model services and extensions are separate deployment inputs.
