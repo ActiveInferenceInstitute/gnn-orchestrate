@@ -4,7 +4,7 @@ Run a network of Generalized Notation Notation models, local programs, HTTP work
 
 ## Install and try a run
 
-Build this project and the matching private `gnn-router` 0.2 checkout on Linux using Python 3.14 or 3.15. Install the wheels together into a clean virtual environment. Point `GNN_ROUTER_BIN` to the installed router if its executable is outside your PATH. The coordinator package itself uses the Python standard library.
+Build this project and the matching `gnn-router` 2026.12.12 checkout on Linux using Python 3.14 or 3.15. Install the wheels together into a clean virtual environment. Point `GNN_ROUTER_BIN` to the installed router if its executable is outside your PATH. The coordinator package itself uses the Python standard library.
 
 ```sh
 uv build ../gnn-router --out-dir "$PWD/dist/router"
@@ -55,3 +55,5 @@ Calls use stable IDs across retries. For a worker or service whose operation is 
 Run `PYTHON=python3.14 ./run.sh` and repeat with `python3.15`. Put the installed router and coordinator on PATH to exercise the cross-package demos. Tests report a skip for each optional executable that is absent. The process-boundary tests, loopback HTTP checks and human-task lifecycle run locally.
 
 The software is licensed under Apache-2.0.
+
+See [trace and belief exports](docs/traces.md) to publish labeled probabilities from selected model outputs. [Changes](CHANGELOG.md) and [citation metadata](CITATION.cff) accompany the calendar-versioned distributions.

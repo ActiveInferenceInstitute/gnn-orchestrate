@@ -4,27 +4,14 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import json
 import os
 import subprocess
 import tempfile
 from pathlib import Path
 
+from .contracts import check_batch, check_lineage, check_validation
+from .jsonio import digest, encode
 from .jsonio import loads as strict_loads
-
-
-def encode(value):
-    return json.dumps(
-        value,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-        allow_nan=False,
-    )
-
-
-def digest(value):
-    return hashlib.sha256(encode(value).encode()).hexdigest()
 
 
 def _router(command, topology, assets, messages=None, options=()):
@@ -124,6 +111,7 @@ def snapshot(file):
     for node, spec in adapters.items():
         if not isinstance(spec, dict) or not isinstance(spec.get("kind"), str):
             raise ValueError("each adapter must declare a kind")
+        check_lineage(spec.get("output_lineage", {}), participants[node]["ports"])
         kind = spec["kind"]
         if kind not in {"human", "worker", "gnn", "exec", "http", "ollama", "openai"}:
             raise ValueError(f"unrecognized adapter kind for {node}: {kind}")
@@ -185,7 +173,6 @@ def snapshot(file):
         for key in ("max_attempts", "lease_seconds", "expires_after"):
             if key in spec and (type(spec[key]) is not int or spec[key] < 1):
                 raise ValueError(f"{key} must be a positive integer")
-    _router("validate", topo, assets)
     initial = data.get("initial", [])
     if not isinstance(initial, list) or not initial:
         raise ValueError("initial must contain at least one outbound envelope")
@@ -221,6 +208,7 @@ def snapshot(file):
         max_parallel=parallel,
         assets=assets,
     )
+    result["router_contract"] = router_contract(result)
     seeds = [
         {
             **item,
@@ -235,45 +223,40 @@ def snapshot(file):
     return result
 
 
+def router_contract(workflow):
+    if "router_contract" in workflow:
+        return workflow["router_contract"]
+    receipt = _router("validate", workflow["topology"], workflow["assets"])
+    return check_validation(workflow, receipt)
+
+
 def validate_envelopes(workflow, messages):
-    return _router(
+    contract = router_contract(workflow)
+    result = _router(
         "validate-envelopes", workflow["topology"], workflow["assets"], messages
     )
-
-
-def router_schedule(workflow):
-    topo = workflow["topology"]
-    envelope = _router("explain", topo, workflow["assets"], options=("--schedule",))
-    ids = {p["id"] for p in topo["participants"]}
-    ranks = envelope.get("ranks") if isinstance(envelope, dict) else None
     if (
-        not isinstance(ranks, dict)
-        or envelope.get("schema") != "gnn-route-schedule/v1"
-        or set(ranks) != ids
-        or any(type(v) is not int or v < 0 for v in ranks.values())
-    ):
-        raise ValueError("router returned an invalid gnn-route-schedule/v1")
-    return ranks
-
-
-def route_to(workflow, participant, tick, emissions):
-    topo = workflow["topology"]
-    routes = [r for r in topo["routes"] if r["to"].split(".", 1)[0] == participant]
-    selected = [
-        m
-        for m in emissions
-        if any(
-            m["source"] == r["from"] and m["tick"] + r.get("delay", 0) == tick
-            for r in routes
+        not isinstance(result, dict)
+        or result.get("valid") is not True
+        or type(result.get("count")) is not int
+        or result["count"] != len(messages)
+        or any(
+            result.get(key) != contract[key] for key in ("runtime", "topology_digest")
         )
-    ]
-    routed = _router(
-        "route",
-        topo,
-        workflow["assets"],
-        selected,
-        ("--participant", participant, "--tick", str(tick)),
-    )
-    if not isinstance(routed, list):
-        raise ValueError("router returned a non-array of deliveries")
-    return routed
+    ):
+        raise ValueError("router returned an incompatible envelope validation receipt")
+    return result
+
+
+def route_frontiers(workflow, contract, batches):
+    request = {
+        "schema": "gnn-route-batch/v1",
+        "runtime": contract["runtime"],
+        "topology_digest": contract["topology_digest"],
+        "frontiers": [
+            {"participant": node, "tick": tick, "messages": messages}
+            for (tick, node), messages in batches.items()
+        ],
+    }
+    result = _router("route-batch", workflow["topology"], workflow["assets"], request)
+    return check_batch(workflow["topology"], contract, batches, result)

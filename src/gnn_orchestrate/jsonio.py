@@ -1,5 +1,6 @@
 """Strict JSON input for workflow, model, provider, inbox and journal boundaries."""
 
+import hashlib
 import json
 import math
 
@@ -24,3 +25,17 @@ def loads(data):
     return json.loads(
         data, parse_float=finite, parse_constant=finite, object_pairs_hook=unique
     )
+
+
+def encode(value):
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+
+
+def digest(value):
+    return hashlib.sha256(encode(value).encode()).hexdigest()

@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from threading import Event, Thread
 
 from . import __version__
@@ -27,6 +28,10 @@ def parser():
     run.add_argument("--id", dest="run_id")
     for name in ("status", "resume", "cancel", "replay", "trace"):
         sub.add_parser(name).add_argument("run_id")
+    export = sub.add_parser("export-beliefs")
+    export.add_argument("run_id")
+    export.add_argument("--port", action="append", dest="ports", required=True)
+    export.add_argument("--include-inputs", action="store_true")
     tasks = sub.add_parser("tasks")
     tasks.add_argument("--role", choices=("worker", "human"), required=True)
     tasks.add_argument("--actor")
@@ -52,21 +57,43 @@ def parser():
     return app
 
 
+def sweep(store, done, *, interval=1, workers=4):
+    # A sweep grants each active run a single coordinator step. Slow provider calls
+    # occupy at most one sweep slot per run. Rotate after the last dispatched ID.
+    pending = {}
+    cursor = ""
+    with ThreadPoolExecutor(
+        max_workers=workers, thread_name_prefix="run-sweep"
+    ) as pool:
+        while not done.is_set():
+            for run_id, future in list(pending.items()):
+                if future.done():
+                    del pending[run_id]
+                    error = future.exception()
+                    if error is not None:
+                        print(
+                            f"run sweep failed for {run_id}: {error}", file=sys.stderr
+                        )
+            try:
+                ready = sorted(set(store.active()) - pending.keys())
+                sequence = [r for r in ready if r > cursor] + [
+                    r for r in ready if r <= cursor
+                ]
+                for run_id in sequence[: workers - len(pending)]:
+                    pending[run_id] = pool.submit(store.step, run_id)
+                    cursor = run_id
+            except (ValueError, sqlite3.Error, OSError) as exc:
+                print(f"coordinator sweep failed: {exc}", file=sys.stderr)
+            done.wait(interval)
+
+
 def serve(store, host, port):
     from . import web
 
     done = Event()
-
-    def poll():
-        while not done.is_set():
-            try:
-                for run_id in store.active():
-                    store.resume(run_id)
-            except (ValueError, sqlite3.Error, OSError) as exc:
-                print(f"coordinator sweep failed: {exc}", file=sys.stderr)
-            done.wait(1)
-
-    thread = Thread(target=poll, daemon=True, name="coordinator-sweeper")
+    thread = Thread(
+        target=sweep, args=(store, done), daemon=True, name="coordinator-sweeper"
+    )
     thread.start()
     try:
         web.serve(store, host=host, port=port)
@@ -88,6 +115,10 @@ def main(argv=None):
             elif args.command == "serve":
                 serve(store, args.host, args.port)
                 return 0
+            elif args.command == "export-beliefs":
+                result = store.export_beliefs(
+                    args.run_id, args.ports, include_inputs=args.include_inputs
+                )
             elif args.command == "trace":
                 result = project(store.replay(args.run_id))
             elif args.command in {"replay", "resume", "status", "cancel"}:
