@@ -10,13 +10,14 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 from . import adapters
+from .contracts import matches
 from .frontier import next_inputs
 from .jsonio import loads as strict_loads
 from .workflow import (
     digest,
     encode,
-    route_to,
-    router_schedule,
+    route_frontiers,
+    router_contract,
     snapshot,
     validate_envelopes,
 )
@@ -117,9 +118,18 @@ class Store:
         if not isinstance(run_id, str) or not 1 <= len(run_id) <= 200:
             raise ValueError("invalid run ID")
         with self._tx(True) as db:
-            old = db.execute("SELECT hash FROM runs WHERE id=?", (run_id,)).fetchone()
+            old = db.execute(
+                "SELECT hash,workflow FROM runs WHERE id=?", (run_id,)
+            ).fetchone()
             if old and old["hash"] != identity:
-                raise ValueError("run ID already bound to a different workflow")
+                # Historical snapshots predate admission receipts. Reopening one must
+                # preserve its original hash, call IDs, and event chain.
+                legacy = {k: v for k, v in wf.items() if k != "router_contract"}
+                if (
+                    "router_contract" in strict_loads(old["workflow"])
+                    or digest(legacy) != old["hash"]
+                ):
+                    raise ValueError("run ID already bound to a different workflow")
             if old is None:
                 db.execute(
                     "INSERT INTO runs VALUES(?,?,?,'running')",
@@ -159,15 +169,15 @@ class Store:
             row = db.execute(
                 "SELECT data FROM schedules WHERE run_id=?", (run_id,)
             ).fetchone()
-        ranks = strict_loads(row[0]) if row else router_schedule(wf)
+        contract = router_contract(wf)
+        ranks = contract["schedule"]["ranks"]
+        if row and encode(strict_loads(row[0])) != encode(ranks):
+            raise ValueError("stored ranks differ from the verified schedule")
         with self._tx() as db:
             if self._revision(db, run_id) != revision:
                 return
             batches = next_inputs(db, run_id, wf, ranks)
-        routed = {
-            (tick, node): route_to(wf, node, tick, emissions)
-            for (tick, node), emissions in batches.items()
-        }
+        routed = route_frontiers(wf, contract, batches) if batches else {}
         with self._tx(True) as db:
             if self._revision(db, run_id) != revision:
                 return
@@ -341,25 +351,28 @@ class Store:
             self._event(db, run_id, f"run.{state}", {})
 
     def resume(self, run_id):
-        while True:
-            with self._tx(True) as db:
-                work = self._advance(db, run_id)
-            if isinstance(work, dict):
-                try:
-                    self._route_frontier(run_id, work["revision"], work["workflow"])
-                except (ValueError, OSError, KeyError) as exc:
-                    with self._tx(True) as db:
-                        if self._revision(db, run_id) == work["revision"]:
-                            self._event(
-                                db, run_id, "routing.failed", {"error": str(exc)}
-                            )
-                            self._set_state(db, run_id, "failed")
-                continue
-            if not work:
-                break
-            with ThreadPoolExecutor(max_workers=len(work)) as pool:
-                list(pool.map(self._invoke, work))
+        while self.step(run_id):
+            pass
         return self.status(run_id)
+
+    def step(self, run_id):
+        """Attempt one scheduling or dispatch step, without loading full retained history."""
+        with self._tx(True) as db:
+            work = self._advance(db, run_id)
+        if isinstance(work, dict):
+            try:
+                self._route_frontier(run_id, work["revision"], work["workflow"])
+            except (ValueError, OSError, KeyError) as exc:
+                with self._tx(True) as db:
+                    if self._revision(db, run_id) == work["revision"]:
+                        self._event(db, run_id, "routing.failed", {"error": str(exc)})
+                        self._set_state(db, run_id, "failed")
+            return True
+        if not work:
+            return False
+        with ThreadPoolExecutor(max_workers=len(work)) as pool:
+            list(pool.map(self._invoke, work))
+        return True
 
     def _invoke(self, item):
         call, token, spec, inputs = item
@@ -438,32 +451,32 @@ class Store:
             if key not in ports or ports[key]["direction"] != "out":
                 raise ValueError(f"unknown output {row['node']}.{key}")
             expected = ports[key]["schema"]
-            valid = {
-                "string": isinstance(value, str),
-                "boolean": type(value) is bool,
-                "number": type(value) in (int, float),
-                "integer": type(value) is int,
-                "array": isinstance(value, list),
-                "object": isinstance(value, dict),
-                "any": True,
-            }
-            if isinstance(expected, str) and not valid.get(expected, False):
+            if not matches(value, expected):
                 raise ValueError(f"{row['node']}.{key} requires {expected}")
         # Validate serializability for every port before writing the first emission.
         encoded = encode(outputs)
-        evidence = sorted(
-            {e for m in parents for e in m.get("evidence_ids", [m["id"]])}
-        )
+        lineage = wf["adapters"][row["node"]].get("output_lineage", {})
         emitted = {}
         outbound = []
         for port, value in outputs.items():
+            relevant = parents
+            if port in lineage:
+                required = set(lineage[port])
+                relevant = [
+                    m for m in parents if m["target"].partition(".")[2] in required
+                ]
+                if {m["target"].partition(".")[2] for m in relevant} != required:
+                    raise ValueError(f"missing attributed input for output {port}")
+            evidence = sorted(
+                {e for m in relevant for e in m.get("evidence_ids", [m["id"]])}
+            )
             message = {
                 "id": digest([row["id"], port]),
                 "run_id": row["run_id"],
                 "source": f"{row['node']}.{port}",
                 "tick": row["tick"],
                 "payload": value,
-                "parents": [m["id"] for m in parents],
+                "parents": [m["id"] for m in relevant],
                 "evidence_ids": evidence,
             }
             emitted[message["id"]] = digest(message)
@@ -547,6 +560,16 @@ class Store:
             return self._view(db, run_id)
 
     def replay(self, run_id):
+        replay, _ = self._verified_snapshot(run_id)
+        return replay
+
+    def export_beliefs(self, run_id, ports, *, include_inputs=False):
+        from .beliefs import project
+
+        replay, workflow = self._verified_snapshot(run_id)
+        return project(replay, workflow, ports, include_inputs=include_inputs)
+
+    def _verified_snapshot(self, run_id):
         with self._tx() as db:
             result = self._view(db, run_id)
             result["events"] = [
@@ -668,7 +691,7 @@ class Store:
                 journal_sha256=prev,
                 recorded_outputs=expected_outputs,
             )
-            return result
+            return result, workflow
 
     def tasks(self, role, actor=None):
         if role not in {"human", "worker"}:
