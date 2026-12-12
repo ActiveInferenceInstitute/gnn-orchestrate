@@ -45,6 +45,40 @@ def _router(command, topology, assets, messages=None, options=()):
             raise ValueError(f"router {command} returned invalid JSON") from exc
 
 
+def _describe_model(path):
+    try:
+        result = subprocess.run(
+            [
+                os.environ.get("GNN_ROUTER_BIN", "gnn-router"),
+                "describe-model",
+                str(path),
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=90,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ValueError(f"could not run router describe-model: {exc}") from exc
+    if result.returncode:
+        raise ValueError(
+            f"router describe-model: {(result.stderr or result.stdout).strip()[:1800]}"
+        )
+    return strict_loads(result.stdout)
+
+
+def qualify_standalone_model(spec):
+    record = spec.get("model")
+    if not isinstance(record, dict):
+        raise ValueError("a standalone GNN adapter requires a model record")
+    with tempfile.TemporaryDirectory(prefix="gnn-model-") as tmp:
+        path = Path(tmp) / "record.json"
+        path.write_text(encode(record), encoding="utf-8")
+        checked = _describe_model(path)
+    if digest(checked) != digest(record):
+        raise ValueError("router validated a different standalone model record")
+
+
 def snapshot(file):
     path = Path(file).resolve()
     data = strict_loads(path.read_text(encoding="utf-8"))
@@ -84,15 +118,7 @@ def snapshot(file):
             with tempfile.TemporaryDirectory() as directory:
                 source = Path(directory) / Path(model["source"]).name
                 source.write_bytes(base64.b64decode(assets[model["source"]]))
-                cmd = [
-                    os.environ.get("GNN_ROUTER_BIN", "gnn-router"),
-                    "describe-model",
-                    str(source),
-                ]
-                found = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
-                if found.returncode:
-                    raise ValueError("upstream GNN reader failed to snapshot source")
-                binding["record"] = strict_loads(found.stdout)
+                binding["record"] = _describe_model(source)
             raw = encode(binding["record"]).encode()
             asset = f"assets/{hashlib.sha256(raw).hexdigest()}/record.json"
             assets[asset] = base64.b64encode(raw).decode("ascii")
@@ -151,6 +177,8 @@ def snapshot(file):
                     )
             binding = bindings.get(node, {})
             record = spec.get("model")
+            if not binding:
+                qualify_standalone_model(spec)
             if binding and not isinstance(record, dict):
                 raise ValueError(
                     f"model adapter for {node} needs its bound model record"
