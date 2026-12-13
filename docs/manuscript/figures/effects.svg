@@ -1,33 +1,33 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1060" viewBox="0 0 1000 1060" role="img" aria-labelledby="title">
 <title id="title">GNN Orchestrate    /    Logical time · What the journal records</title>
-<rect x="0" y="0" width="1000" height="1060" rx="0" fill="#F1F5F5"/>
-<rect x="0" y="0" width="1000" height="164" rx="0" fill="#10283D"/>
-<text x="50" y="55" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="700" text-anchor="start" fill="#FFBC62">GNN ORCHESTRATE    /    LOGICAL TIME</text>
-<text x="950" y="55" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400" text-anchor="end" fill="#FFFFFF">03 / 04</text>
-<text x="48" y="125" font-family="DejaVu Sans, sans-serif" font-size="46" font-weight="700" text-anchor="start" fill="#FFFFFF">What the journal records</text>
-<text x="50" y="275" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700" text-anchor="start" fill="#10283D">Calls</text>
-<rect x="492" y="233" width="65" height="54" rx="6" fill="#087564"/>
-<rect x="580" y="233" width="65" height="54" rx="6" fill="#087564"/>
-<rect x="668" y="233" width="65" height="54" rx="6" fill="#087564"/>
-<rect x="756" y="233" width="65" height="54" rx="6" fill="#087564"/>
-<text x="950" y="275" font-family="DejaVu Sans, sans-serif" font-size="45" font-weight="700" text-anchor="end" fill="#10283D">4</text>
-<text x="50" y="405" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700" text-anchor="start" fill="#10283D">Deliveries</text>
-<rect x="492" y="363" width="65" height="54" rx="6" fill="#087564"/>
-<rect x="580" y="363" width="65" height="54" rx="6" fill="#087564"/>
-<rect x="668" y="363" width="65" height="54" rx="6" fill="#087564"/>
-<rect x="756" y="363" width="65" height="54" rx="6" fill="#087564"/>
-<text x="950" y="405" font-family="DejaVu Sans, sans-serif" font-size="45" font-weight="700" text-anchor="end" fill="#10283D">4</text>
-<text x="50" y="535" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700" text-anchor="start" fill="#10283D">Provider requests</text>
-<rect x="492" y="493" width="65" height="54" rx="6" fill="#A3411D"/>
-<text x="950" y="535" font-family="DejaVu Sans, sans-serif" font-size="45" font-weight="700" text-anchor="end" fill="#10283D">1</text>
-<path d="M50 606 L950 606" stroke="#BACCD3" stroke-width="2"/>
-<text x="50" y="684" font-family="DejaVu Sans, sans-serif" font-size="30" font-weight="400" text-anchor="start" fill="#10283D">Scripted review run</text>
-<text x="950" y="684" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="700" text-anchor="end" fill="#A3411D">COMPLETED</text>
-<text x="50" y="765" font-family="DejaVu Sans, sans-serif" font-size="30" font-weight="400" text-anchor="start" fill="#10283D">Cancellation control</text>
-<text x="950" y="765" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="700" text-anchor="end" fill="#A3411D">CANCELLED</text>
-<text x="50" y="846" font-family="DejaVu Sans, sans-serif" font-size="30" font-weight="400" text-anchor="start" fill="#10283D">Deadline control</text>
-<text x="950" y="846" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="700" text-anchor="end" fill="#A3411D">EXPIRED</text>
-<path d="M50 907 L950 907" stroke="#BACCD3" stroke-width="2"/>
-<text x="50" y="963" font-family="DejaVu Sans, sans-serif" font-size="28" font-weight="700" text-anchor="start" fill="#A3411D">The provider is a loopback fixture.</text>
-<text x="50" y="1012" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="400" text-anchor="start" fill="#41576B">A remote effect can remain uncertain after a crash.</text>
+<rect x="0" y="0" width="1000" height="1060" rx="0" fill="#f8f8f8"/>
+<rect x="0" y="0" width="1000" height="164" rx="0" fill="#141414"/>
+<text x="50" y="55" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="700" text-anchor="start" fill="#ffffff">GNN ORCHESTRATE    /    LOGICAL TIME</text>
+<text x="950" y="55" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400" text-anchor="end" fill="#ffffff">03 / 04</text>
+<text x="48" y="125" font-family="DejaVu Sans, sans-serif" font-size="46" font-weight="700" text-anchor="start" fill="#ffffff">What the journal records</text>
+<text x="50" y="275" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700" text-anchor="start" fill="#141414">Calls</text>
+<rect x="492" y="233" width="65" height="54" rx="6" fill="#292929"/>
+<rect x="580" y="233" width="65" height="54" rx="6" fill="#292929"/>
+<rect x="668" y="233" width="65" height="54" rx="6" fill="#292929"/>
+<rect x="756" y="233" width="65" height="54" rx="6" fill="#292929"/>
+<text x="950" y="275" font-family="DejaVu Sans, sans-serif" font-size="45" font-weight="700" text-anchor="end" fill="#141414">4</text>
+<text x="50" y="405" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700" text-anchor="start" fill="#141414">Deliveries</text>
+<rect x="492" y="363" width="65" height="54" rx="6" fill="#292929"/>
+<rect x="580" y="363" width="65" height="54" rx="6" fill="#292929"/>
+<rect x="668" y="363" width="65" height="54" rx="6" fill="#292929"/>
+<rect x="756" y="363" width="65" height="54" rx="6" fill="#292929"/>
+<text x="950" y="405" font-family="DejaVu Sans, sans-serif" font-size="45" font-weight="700" text-anchor="end" fill="#141414">4</text>
+<text x="50" y="535" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700" text-anchor="start" fill="#141414">Provider requests</text>
+<rect x="492" y="493" width="65" height="54" rx="6" fill="#676767"/>
+<text x="950" y="535" font-family="DejaVu Sans, sans-serif" font-size="45" font-weight="700" text-anchor="end" fill="#141414">1</text>
+<path d="M50 606 L950 606" stroke="#bcbcbc" stroke-width="2"/>
+<text x="50" y="684" font-family="DejaVu Sans, sans-serif" font-size="30" font-weight="400" text-anchor="start" fill="#141414">Scripted review run</text>
+<text x="950" y="684" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="700" text-anchor="end" fill="#676767">COMPLETED</text>
+<text x="50" y="765" font-family="DejaVu Sans, sans-serif" font-size="30" font-weight="400" text-anchor="start" fill="#141414">Cancellation control</text>
+<text x="950" y="765" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="700" text-anchor="end" fill="#676767">CANCELLED</text>
+<text x="50" y="846" font-family="DejaVu Sans, sans-serif" font-size="30" font-weight="400" text-anchor="start" fill="#141414">Deadline control</text>
+<text x="950" y="846" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="700" text-anchor="end" fill="#676767">EXPIRED</text>
+<path d="M50 907 L950 907" stroke="#bcbcbc" stroke-width="2"/>
+<text x="50" y="963" font-family="DejaVu Sans, sans-serif" font-size="28" font-weight="700" text-anchor="start" fill="#676767">The provider is a loopback fixture.</text>
+<text x="50" y="1012" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="400" text-anchor="start" fill="#505050">A remote effect can remain uncertain after a crash.</text>
 </svg>
