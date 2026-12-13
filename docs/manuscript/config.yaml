@@ -12,3 +12,19 @@ evidence:
   - docs/manuscript/evidence/profile.json
   - tests/test_coordinator.py
   - tests/test_acceptance.py
+  - scripts/illustrate.py
+front_matter:
+  - image: figures/cover.svg
+    alt: The ringing probability rises from 72 to 80 of 90 equal units, then holds steady on feedback.
+  - image: figures/time.svg
+    heading: A delayed return
+    alt: The relay converts ringing odds of four to one into eight to one. Feedback adds no new observation.
+  - image: figures/fusion.svg
+    heading: Two integration rules
+    alt: The weighted pool gives 23 thirtieths to ringing. Conditionally independent readings give eight ninths.
+  - image: figures/effects.svg
+    heading: Review and recovery
+    alt: Four calls include one provider request. Cancellation and deadline tests are distinct from the completed run.
+  - image: figures/frontier.svg
+    heading: The cost of selection
+    alt: Looking up one input at three ledger sizes takes less median time with an index than with a full scan.

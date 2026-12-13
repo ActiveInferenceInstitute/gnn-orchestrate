@@ -2,12 +2,24 @@
 
 The manuscript describes coordination of finite-discrete GNN models, human decisions and external participants. Its sources include two original notation files, a legacy waiting-run fixture and instrumented measurements.
 
-Use the public Generalized Notation Notation research-paper toolchain to check the bibliography, figures and evidence manifest, then build HTML and PDF editions. From this checkout with a local copy of the toolchain:
+[Read the five visual pages](../graphical-abstracts.md) · [Configuration](config.yaml) · [References](references.bib)
+
+## Chapters
+
+[Abstract](00_abstract.md) · [Model identity and the semantics of a scheduled call](01_method.md) · [Qualification on model pairs, evidence mixtures and review tasks](02_results.md) · [Recovery, observability and limits of the evidence](03_reproducibility.md)
+
+## Publication
+
+From this repository use a checkout of [GNN core at bd297071](https://github.com/ActiveInferenceInstitute/Generalized_Notation_Notation/tree/bd2970717996472c6441e9820c46907179e57af1) as `CORE`. The [build guide](https://github.com/ActiveInferenceInstitute/Generalized_Notation_Notation/blob/bd2970717996472c6441e9820c46907179e57af1/docs/development/research_papers.md#native-pdf-and-offline-html) covers the required fonts, Pandoc, librsvg, XeLaTeX and the locked [docxology/template checkout](https://github.com/docxology/template/tree/c8f4a979978f103d7ab4631b6fc8a38dee36a34f). Export both `CORE` and `TEMPLATE_ROOT` as absolute paths.
 
 ```sh
-python "$GNN_CORE/scripts/research_paper.py" check --repo .
-python "$GNN_CORE/scripts/research_paper.py" build --repo . --out /tmp/gnn-orchestrate-paper
+PY="$TEMPLATE_ROOT/.venv/bin/python"
+PYTHONPATH="$CORE/scripts" "$PY" scripts/illustrate.py --check
+"$PY" "$CORE/scripts/research_paper.py" check --repo .
+"$PY" "$CORE/scripts/research_paper.py" build --repo . --out build/paper
 ```
+
+Open `build/paper/paper.pdf` and `build/paper/index.html` offline. Verify the cover, the four captioned illustrations, contents and body in sequence in the PDF. The HTML includes the same five images. Compare the recorded inputs, template revision and output digests in `build/paper/manifest.json` when sharing the files.
 
 ## Reproduce the evidence
 
