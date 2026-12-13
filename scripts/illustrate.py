@@ -2,13 +2,52 @@
 
 import argparse
 import json
+import re
 from fractions import Fraction as F
 from math import isclose, log10
 from pathlib import Path
 
-from research_graphics import GOLD, INK, MINT, MUTED, RUST, TEAL, WHITE, Plate, publish
+from research_graphics import (
+    GOLD,
+    INK,
+    MINT,
+    MUTED,
+    RUST,
+    TEAL,
+    WHITE,
+    Plate as SourcePlate,
+    publish,
+)
 
 PAPER = Path(__file__).resolve().parents[1] / "docs" / "manuscript"
+
+
+# Match the publisher's named inks without changing the shared graphics module.
+# Keep enough contrast for both white bar labels and dark cover backgrounds.
+_PRINT = {
+    "#506579": "#555555",
+    "#10283D": "#141414",
+    "#41576B": "#505050",
+    "#F1F5F5": "#f8f8f8",
+    "#FFFFFF": "#ffffff",
+    "#BACCD3": "#bcbcbc",
+    "#087564": "#292929",
+    "#FFBC62": "#ffffff",
+    "#61E1CA": "#bdbdbd",
+    "#3962BA": "#333333",
+    "#A3411D": "#676767",
+}
+
+
+class Plate(SourcePlate):
+    """Use neutral inks and fail on an unreviewed publisher palette."""
+
+    def svg(self):
+        return re.sub(
+            r"#[a-fA-F0-9]{6}\b",
+            lambda mark: _PRINT[mark[0].upper()],
+            super().svg(),
+        )
 
 
 def plate(title, n):
@@ -44,7 +83,7 @@ def draw(run, timings, profile):
     p.text(
         50,
         975,
-        "Each gold dot carries 1/90 of the ringing probability scale.",
+        "Each white dot carries 1/90 of the ringing probability scale.",
         27,
         WHITE,
     )

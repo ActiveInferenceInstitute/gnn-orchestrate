@@ -11,8 +11,8 @@ data = json.loads((paper / "evidence/frontier-measurement.json").read_text())[
 ]
 fig, ax = plt.subplots(figsize=(7.2, 3.8), layout="constrained")
 for name, label, color, marker in [
-    ("full_scan_ms", "Full ledger scan", "#7F3244", "o"),
-    ("indexed_ms", "Indexed selection", "#006B77", "s"),
+    ("full_scan_ms", "Full ledger scan", "#646464", "o"),
+    ("indexed_ms", "Indexed selection", "#131313", "s"),
 ]:
     ax.plot(
         [x["emissions"] for x in data],
