@@ -1,34 +1,34 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1060" viewBox="0 0 1000 1060" role="img" aria-labelledby="title">
 <title id="title">GNN Orchestrate    /    Logical time · From observation to feedback</title>
-<rect x="0" y="0" width="1000" height="1060" rx="0" fill="#F1F5F5"/>
-<rect x="0" y="0" width="1000" height="164" rx="0" fill="#10283D"/>
-<text x="50" y="55" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="700" text-anchor="start" fill="#FFBC62">GNN ORCHESTRATE    /    LOGICAL TIME</text>
-<text x="950" y="55" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400" text-anchor="end" fill="#FFFFFF">01 / 04</text>
-<text x="48" y="125" font-family="DejaVu Sans, sans-serif" font-size="46" font-weight="700" text-anchor="start" fill="#FFFFFF">From observation to feedback</text>
-<text x="188" y="261" font-family="DejaVu Sans, sans-serif" font-size="32" font-weight="700" text-anchor="middle" fill="#10283D">Beacon</text>
-<text x="188" y="319" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="400" text-anchor="middle" fill="#41576B">Microphone</text>
-<circle cx="188" cy="482" r="102" fill="#10283D"/>
-<text x="188" y="503" font-family="DejaVu Sans, sans-serif" font-size="45" font-weight="700" text-anchor="middle" fill="#FFBC62">4 : 1</text>
-<text x="188" y="663" font-family="DejaVu Sans, sans-serif" font-size="28" font-weight="700" text-anchor="middle" fill="#A3411D">Tick 0</text>
-<text x="499" y="261" font-family="DejaVu Sans, sans-serif" font-size="32" font-weight="700" text-anchor="middle" fill="#10283D">Relay</text>
-<text x="499" y="319" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="400" text-anchor="middle" fill="#41576B">Lamp</text>
-<path d="M285 482 L394 482" stroke="#A3411D" stroke-width="6"/>
-<path d="M377 465 L394 482" stroke="#A3411D" stroke-width="6"/>
-<path d="M377 499 L394 482" stroke="#A3411D" stroke-width="6"/>
-<circle cx="499" cy="482" r="102" fill="#10283D"/>
-<text x="499" y="503" font-family="DejaVu Sans, sans-serif" font-size="45" font-weight="700" text-anchor="middle" fill="#FFBC62">8 : 1</text>
-<text x="499" y="663" font-family="DejaVu Sans, sans-serif" font-size="28" font-weight="700" text-anchor="middle" fill="#A3411D">Tick 1</text>
-<text x="810" y="261" font-family="DejaVu Sans, sans-serif" font-size="32" font-weight="700" text-anchor="middle" fill="#10283D">Feedback</text>
-<text x="810" y="319" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="400" text-anchor="middle" fill="#41576B">No new reading</text>
-<path d="M596 482 L705 482" stroke="#A3411D" stroke-width="6"/>
-<path d="M688 465 L705 482" stroke="#A3411D" stroke-width="6"/>
-<path d="M688 499 L705 482" stroke="#A3411D" stroke-width="6"/>
-<circle cx="810" cy="482" r="102" fill="#10283D"/>
-<text x="810" y="503" font-family="DejaVu Sans, sans-serif" font-size="45" font-weight="700" text-anchor="middle" fill="#FFBC62">8 : 1</text>
-<text x="810" y="663" font-family="DejaVu Sans, sans-serif" font-size="28" font-weight="700" text-anchor="middle" fill="#A3411D">Tick 2</text>
-<path d="M50 739 L950 739" stroke="#BACCD3" stroke-width="2"/>
-<text x="50" y="812" font-family="DejaVu Sans, sans-serif" font-size="32" font-weight="700" text-anchor="start" fill="#10283D">Ringing odds   =   prior odds × likelihood ratio</text>
-<path d="M50 907 L950 907" stroke="#BACCD3" stroke-width="2"/>
-<text x="50" y="963" font-family="DejaVu Sans, sans-serif" font-size="28" font-weight="700" text-anchor="start" fill="#A3411D">The relay doubles the incoming odds.</text>
-<text x="50" y="1012" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="400" text-anchor="start" fill="#41576B">The feedback step keeps the posterior. The run logs 4 deliveries.</text>
+<rect x="0" y="0" width="1000" height="1060" rx="0" fill="#f8f8f8"/>
+<rect x="0" y="0" width="1000" height="164" rx="0" fill="#141414"/>
+<text x="50" y="55" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="700" text-anchor="start" fill="#ffffff">GNN ORCHESTRATE    /    LOGICAL TIME</text>
+<text x="950" y="55" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400" text-anchor="end" fill="#ffffff">01 / 04</text>
+<text x="48" y="125" font-family="DejaVu Sans, sans-serif" font-size="46" font-weight="700" text-anchor="start" fill="#ffffff">From observation to feedback</text>
+<text x="188" y="261" font-family="DejaVu Sans, sans-serif" font-size="32" font-weight="700" text-anchor="middle" fill="#141414">Beacon</text>
+<text x="188" y="319" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="400" text-anchor="middle" fill="#505050">Microphone</text>
+<circle cx="188" cy="482" r="102" fill="#141414"/>
+<text x="188" y="503" font-family="DejaVu Sans, sans-serif" font-size="45" font-weight="700" text-anchor="middle" fill="#ffffff">4 : 1</text>
+<text x="188" y="663" font-family="DejaVu Sans, sans-serif" font-size="28" font-weight="700" text-anchor="middle" fill="#676767">Tick 0</text>
+<text x="499" y="261" font-family="DejaVu Sans, sans-serif" font-size="32" font-weight="700" text-anchor="middle" fill="#141414">Relay</text>
+<text x="499" y="319" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="400" text-anchor="middle" fill="#505050">Lamp</text>
+<path d="M285 482 L394 482" stroke="#676767" stroke-width="6"/>
+<path d="M377 465 L394 482" stroke="#676767" stroke-width="6"/>
+<path d="M377 499 L394 482" stroke="#676767" stroke-width="6"/>
+<circle cx="499" cy="482" r="102" fill="#141414"/>
+<text x="499" y="503" font-family="DejaVu Sans, sans-serif" font-size="45" font-weight="700" text-anchor="middle" fill="#ffffff">8 : 1</text>
+<text x="499" y="663" font-family="DejaVu Sans, sans-serif" font-size="28" font-weight="700" text-anchor="middle" fill="#676767">Tick 1</text>
+<text x="810" y="261" font-family="DejaVu Sans, sans-serif" font-size="32" font-weight="700" text-anchor="middle" fill="#141414">Feedback</text>
+<text x="810" y="319" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="400" text-anchor="middle" fill="#505050">No new reading</text>
+<path d="M596 482 L705 482" stroke="#676767" stroke-width="6"/>
+<path d="M688 465 L705 482" stroke="#676767" stroke-width="6"/>
+<path d="M688 499 L705 482" stroke="#676767" stroke-width="6"/>
+<circle cx="810" cy="482" r="102" fill="#141414"/>
+<text x="810" y="503" font-family="DejaVu Sans, sans-serif" font-size="45" font-weight="700" text-anchor="middle" fill="#ffffff">8 : 1</text>
+<text x="810" y="663" font-family="DejaVu Sans, sans-serif" font-size="28" font-weight="700" text-anchor="middle" fill="#676767">Tick 2</text>
+<path d="M50 739 L950 739" stroke="#bcbcbc" stroke-width="2"/>
+<text x="50" y="812" font-family="DejaVu Sans, sans-serif" font-size="32" font-weight="700" text-anchor="start" fill="#141414">Ringing odds   =   prior odds × likelihood ratio</text>
+<path d="M50 907 L950 907" stroke="#bcbcbc" stroke-width="2"/>
+<text x="50" y="963" font-family="DejaVu Sans, sans-serif" font-size="28" font-weight="700" text-anchor="start" fill="#676767">The relay doubles the incoming odds.</text>
+<text x="50" y="1012" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="400" text-anchor="start" fill="#505050">The feedback step keeps the posterior. The run logs 4 deliveries.</text>
 </svg>
