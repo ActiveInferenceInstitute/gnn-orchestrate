@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1060" viewBox="0 0 1000 1060" role="img" aria-labelledby="title">
+<title id="title">GNN Orchestrate    /    Logical time · Finding one pending input</title>
+<rect x="0" y="0" width="1000" height="1060" rx="0" fill="#F1F5F5"/>
+<rect x="0" y="0" width="1000" height="164" rx="0" fill="#10283D"/>
+<text x="50" y="55" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="700" text-anchor="start" fill="#FFBC62">GNN ORCHESTRATE    /    LOGICAL TIME</text>
+<text x="950" y="55" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="400" text-anchor="end" fill="#FFFFFF">04 / 04</text>
+<text x="48" y="125" font-family="DejaVu Sans, sans-serif" font-size="46" font-weight="700" text-anchor="start" fill="#FFFFFF">Finding one pending input</text>
+<text x="50" y="235" font-family="DejaVu Sans, sans-serif" font-size="24" font-weight="700" text-anchor="start" fill="#41576B">MEDIAN MILLISECONDS    /    LOG SCALE</text>
+<text x="244" y="319" font-family="DejaVu Sans, sans-serif" font-size="25" font-weight="400" text-anchor="middle" fill="#41576B">0.01</text>
+<path d="M244 340 L244 779" stroke="#BACCD3" stroke-width="2"/>
+<text x="406" y="319" font-family="DejaVu Sans, sans-serif" font-size="25" font-weight="400" text-anchor="middle" fill="#41576B">0.1</text>
+<path d="M406 340 L406 779" stroke="#BACCD3" stroke-width="2"/>
+<text x="568" y="319" font-family="DejaVu Sans, sans-serif" font-size="25" font-weight="400" text-anchor="middle" fill="#41576B">1</text>
+<path d="M568 340 L568 779" stroke="#BACCD3" stroke-width="2"/>
+<text x="730" y="319" font-family="DejaVu Sans, sans-serif" font-size="25" font-weight="400" text-anchor="middle" fill="#41576B">10</text>
+<path d="M730 340 L730 779" stroke="#BACCD3" stroke-width="2"/>
+<text x="892" y="319" font-family="DejaVu Sans, sans-serif" font-size="25" font-weight="400" text-anchor="middle" fill="#41576B">100</text>
+<path d="M892 340 L892 779" stroke="#BACCD3" stroke-width="2"/>
+<text x="50" y="414" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700" text-anchor="start" fill="#10283D">64</text>
+<path d="M329.83 404 L478.115 404" stroke="#10283D" stroke-width="4"/>
+<circle cx="329.83" cy="404" r="15" fill="#087564"/>
+<circle cx="478.115" cy="404" r="15" fill="#A3411D"/>
+<text x="329.83" y="456" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="700" text-anchor="middle" fill="#087564">0.034</text>
+<text x="478.115" y="374" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="700" text-anchor="middle" fill="#A3411D">0.279</text>
+<text x="50" y="568" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700" text-anchor="start" fill="#10283D">1,024</text>
+<path d="M406.47 558 L684.814 558" stroke="#10283D" stroke-width="4"/>
+<circle cx="406.47" cy="558" r="15" fill="#087564"/>
+<circle cx="684.814" cy="558" r="15" fill="#A3411D"/>
+<text x="406.47" y="610" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="700" text-anchor="middle" fill="#087564">0.101</text>
+<text x="684.814" y="528" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="700" text-anchor="middle" fill="#A3411D">5.261</text>
+<text x="50" y="722" font-family="DejaVu Sans, sans-serif" font-size="31" font-weight="700" text-anchor="start" fill="#10283D">8,192</text>
+<path d="M423.571 712 L836.168 712" stroke="#10283D" stroke-width="4"/>
+<circle cx="423.571" cy="712" r="15" fill="#087564"/>
+<circle cx="836.168" cy="712" r="15" fill="#A3411D"/>
+<text x="423.571" y="764" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="700" text-anchor="middle" fill="#087564">0.128</text>
+<text x="836.168" y="682" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="700" text-anchor="middle" fill="#A3411D">45.223</text>
+<text x="50" y="854" font-family="DejaVu Sans, sans-serif" font-size="25" font-weight="400" text-anchor="start" fill="#41576B">Emissions</text>
+<text x="286" y="854" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="700" text-anchor="start" fill="#087564">Indexed lookup</text>
+<text x="645" y="854" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="700" text-anchor="start" fill="#A3411D">Full scan</text>
+<path d="M50 907 L950 907" stroke="#BACCD3" stroke-width="2"/>
+<text x="50" y="963" font-family="DejaVu Sans, sans-serif" font-size="28" font-weight="700" text-anchor="start" fill="#A3411D">Fifteen trials per ledger size on one Linux host.</text>
+<text x="50" y="1012" font-family="DejaVu Sans, sans-serif" font-size="26" font-weight="400" text-anchor="start" fill="#41576B">Separate wall profile     142 of 1,000 samples unresolved.</text>
+</svg>

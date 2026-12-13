@@ -8,7 +8,7 @@ The collaboration experiment exercised a model, a loopback HTTP language-model p
 
 # Indexed frontier selection and sampling evidence
 
-We populated SQLite with one source stream and one target, marked all but the final tick as processed, and compared two ways to select the last pending input. The first implementation reads and decodes every historical emission and scans processed ticks. The indexed implementation reads the target's last stage and searches the emission index on run, source and logical tick. The comparison alternates method order and includes a warm-up. Each point in Figure 1 is the median of fifteen wall-clock measurements. Both methods selected exactly one identical emission at each size.
+We populated SQLite with one source stream and one target, marked all but the final tick as processed, and compared two ways to select the last pending input. The first implementation reads and decodes every historical emission and scans processed ticks. The indexed implementation reads the target's last stage and searches the emission index on run, source and logical tick. The comparison alternates method order and includes a warm-up. Each timing point is the median of fifteen wall-clock measurements. Both methods selected exactly one identical emission at each size.
 
 ![Median input selection time for one eligible message after processing the preceding ticks. Each point summarizes fifteen alternating measurements on Linux with CPython 3.15.2 and SQLite 3.53.1. Log scales show the full range of ledger sizes and durations.](figures/frontier.png)
 
