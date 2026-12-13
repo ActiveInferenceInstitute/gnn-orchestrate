@@ -10,7 +10,7 @@ The manuscript describes coordination of finite-discrete GNN models, human decis
 
 ## Publication
 
-From this repository use a checkout of [GNN core at bd297071](https://github.com/ActiveInferenceInstitute/Generalized_Notation_Notation/tree/bd2970717996472c6441e9820c46907179e57af1) as `CORE`. The [build guide](https://github.com/ActiveInferenceInstitute/Generalized_Notation_Notation/blob/bd2970717996472c6441e9820c46907179e57af1/docs/development/research_papers.md#native-pdf-and-offline-html) covers the required fonts, Pandoc, librsvg, XeLaTeX and the locked [docxology/template checkout](https://github.com/docxology/template/tree/c8f4a979978f103d7ab4631b6fc8a38dee36a34f). Export both `CORE` and `TEMPLATE_ROOT` as absolute paths.
+From this repository use a checkout of [GNN core at b9a379eb](https://github.com/ActiveInferenceInstitute/Generalized_Notation_Notation/tree/b9a379eb526d9c664fd0b572856c56b9de8c96e8) as `CORE`. The [build guide](https://github.com/ActiveInferenceInstitute/Generalized_Notation_Notation/blob/b9a379eb526d9c664fd0b572856c56b9de8c96e8/docs/development/research_papers.md#native-pdf-and-offline-html) covers the required fonts, Pandoc, librsvg, XeLaTeX and the locked [docxology/template checkout](https://github.com/docxology/template/tree/c8f4a979978f103d7ab4631b6fc8a38dee36a34f). Export both `CORE` and `TEMPLATE_ROOT` as absolute paths.
 
 ```sh
 PY="$TEMPLATE_ROOT/.venv/bin/python"
