@@ -105,7 +105,10 @@ Calls use stable IDs across retries. For a worker or service whose operation is 
 
 ## Qualify a change
 
-Run `PYTHON=python3.14 ./run.sh` and repeat with `python3.15`. Put the installed router and coordinator on PATH to exercise the cross-package demos. Tests report a skip for each optional executable that is absent. The process-boundary tests, loopback HTTP checks and human-task lifecycle run locally.
+Use the [local qualification procedure](AGENTS.md#qualify-changes-locally)
+before merging ordinary changes. The gate runs process-boundary tests,
+loopback HTTP checks and the human-task lifecycle. Install the router and
+coordinator to exercise the cross-package demonstrations.
 
 The software is licensed under Apache-2.0.
 
