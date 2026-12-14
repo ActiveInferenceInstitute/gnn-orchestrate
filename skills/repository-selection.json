@@ -1,49 +1,52 @@
 {
-  "schema": "aii-host-skill-bundle/v1",
+  "host_baseline": "1e96780d5995502759fbd5cd7240b6585147c462",
   "host_repository": "ActiveInferenceInstitute/gnn-orchestrate",
-  "host_baseline": "97e07c43ba4dbc399dd8aa3a762ff2b6e7254053",
-  "skills_source": {
-    "repository": "ActiveInferenceInstitute/aii-active-inference-skills",
-    "commit": "a51b4323f4aab07011948cb223203b9410a256e5"
-  },
+  "schema": "aii-host-skill-bundle/v1",
   "selected_ids": [
     "aii-reproduce-artifact",
+    "aii-review-gnn-structural-trace",
     "aii-trace-research-claim"
   ],
   "selection": {
-    "repository": "ActiveInferenceInstitute/gnn-orchestrate",
-    "revision": "a47a2122231acc94d408333b28c2e6503c7bace2",
-    "url": "https://github.com/ActiveInferenceInstitute/gnn-orchestrate/blob/a47a2122231acc94d408333b28c2e6503c7bace2/docs/traces.md",
     "direct_skills": [
       "aii-reproduce-artifact",
+      "aii-review-gnn-structural-trace",
       "aii-trace-research-claim"
     ],
     "prerequisite_skills": [],
+    "repository": "ActiveInferenceInstitute/gnn-orchestrate",
+    "revision": "a47a2122231acc94d408333b28c2e6503c7bace2",
     "routes": [
       {
-        "route_id": "gnn-orchestrate-structural-trace",
+        "qualification": "reference",
         "revision": "a47a2122231acc94d408333b28c2e6503c7bace2",
-        "url": "https://github.com/ActiveInferenceInstitute/gnn-orchestrate/blob/a47a2122231acc94d408333b28c2e6503c7bace2/docs/traces.md",
+        "route_id": "gnn-orchestrate-structural-trace",
+        "run_ids": [],
         "runtime": "local",
         "skills": [
+          "aii-review-gnn-structural-trace",
           "aii-trace-research-claim",
           "aii-reproduce-artifact"
         ],
-        "qualification": "reference",
-        "run_ids": []
+        "url": "https://github.com/ActiveInferenceInstitute/gnn-orchestrate/blob/a47a2122231acc94d408333b28c2e6503c7bace2/docs/traces.md"
       },
       {
-        "route_id": "repo-1493330073",
+        "qualification": "reference",
         "revision": "a47a2122231acc94d408333b28c2e6503c7bace2",
-        "url": "https://github.com/ActiveInferenceInstitute/gnn-orchestrate/blob/a47a2122231acc94d408333b28c2e6503c7bace2/docs/traces.md",
+        "route_id": "repo-1493330073",
+        "run_ids": [],
         "runtime": null,
         "skills": [
           "aii-trace-research-claim",
           "aii-reproduce-artifact"
         ],
-        "qualification": "reference",
-        "run_ids": []
+        "url": "https://github.com/ActiveInferenceInstitute/gnn-orchestrate/blob/a47a2122231acc94d408333b28c2e6503c7bace2/docs/traces.md"
       }
-    ]
+    ],
+    "url": "https://github.com/ActiveInferenceInstitute/gnn-orchestrate/blob/a47a2122231acc94d408333b28c2e6503c7bace2/docs/traces.md"
+  },
+  "skills_source": {
+    "commit": "bf2042e70430b9ec5787559c7fca26b87d3c15aa",
+    "repository": "ActiveInferenceInstitute/aii-active-inference-skills"
   }
 }
