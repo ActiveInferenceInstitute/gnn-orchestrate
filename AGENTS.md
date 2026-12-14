@@ -1,5 +1,35 @@
 # Development
 
-The runtime uses Python 3.14 or newer and SQLite. Keep routing semantics in gnn-router. Call its versioned JSON process interface to validate and deliver messages. Run the Linux tests with `./run.sh`, and place the built router and coordinator on PATH for end-to-end qualification. Preserve run snapshots, event integrity, idempotency and operator-visible uncertainty during changes to the scheduler or adapters.
+Use the [beacon walkthrough](README.md#run-the-demonstrations-from-source)
+to install matching router and coordinator wheels into a fresh environment.
+Keep that environment first on PATH. Check both executable paths before
+interpreting cross-package results.
 
-The [GNN conformance guide](.github/GNN.md) identifies the scientific reader, pinned revision and local importer check.
+## Test the scheduler and adapters
+
+Run on Linux from the checkout root. Repeat the installation and checks
+with Python 3.15 after the 3.14 run.
+
+```sh
+command -v gnn-router
+command -v gnn-orchestrate
+PYTHON=python ./run.sh
+python examples/acceptance/demonstrate.py all
+```
+
+Check the test summary for missing executables or skipped demonstrations.
+The collaboration demonstration uses loopback HTTP and temporary credentials.
+Use fresh databases for experiments. Preserve any existing run journal.
+
+- Keep routing decisions in the router's versioned JSON process interface.
+  The coordinator owns the [logical clock, snapshots, retries and persistence](docs/runtime.md).
+- For scheduler changes, test a resumed delivery and replay against the frozen
+  inputs. For adapter changes, cover repeat calls and uncertain external
+  outcomes. An issued call can take effect before the journal records its
+  result. Preserve operator reconciliation.
+- For exports, check [structural traces and selected beliefs](docs/traces.md)
+  separately. Keep raw journal data, tokens and reviewer details out of
+  shareable fixtures.
+- For model or reader changes, follow [GNN conformance](.github/GNN.md)
+  and [compare regenerated records](examples/acceptance/README.md) against
+  their pinned originals.
