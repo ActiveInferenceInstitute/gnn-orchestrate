@@ -5,10 +5,12 @@ to install matching router and coordinator wheels into a fresh environment.
 Keep that environment first on PATH. Check both executable paths before
 interpreting cross-package results.
 
-## Test the scheduler and adapters
+## Qualify changes locally
 
-Run on Linux from the checkout root. Repeat the installation and checks
-with Python 3.15 after the 3.14 run.
+Ordinary pull requests use the local gate on the exact candidate commit.
+Include the commit SHA, Python versions, command results and any skips in
+the pull request. Run from the Linux checkout root with Python 3.14, then
+repeat the installation and checks with Python 3.15.
 
 ```sh
 command -v gnn-router
@@ -18,6 +20,8 @@ python examples/acceptance/demonstrate.py all
 ```
 
 Check the test summary for missing executables or skipped demonstrations.
+For changes to cross-package delivery, install both packages and require the
+affected demonstrations to pass. Hosted checks can add platform coverage.
 The collaboration demonstration uses loopback HTTP and temporary credentials.
 Use fresh databases for experiments. Preserve any existing run journal.
 
