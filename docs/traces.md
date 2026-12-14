@@ -21,4 +21,9 @@ gnn-orchestrate --db runs.sqlite export-beliefs beacon-run \
   --port beacon.belief --port relay.belief > selected-beliefs.json
 ```
 
+The producer checks every probability is a number in [0, 1] before it
+sums the vector. Booleans, nonfinite values and out-of-range integers fail
+the same validation. The absolute error in the sum may be at most `1e-9`.
+Export preserves the accepted coordinates without rounding or repair.
+
 The `gnn-belief-series/v2` document records the selected ports, run ID, workflow and journal digests, then samples ordered by logical tick and source. Every sample carries its publisher, source digest, state labels and probabilities. Concurrent publishers may share a tick and may declare different state alphabets. The optional `--include-inputs` flag also exports the action or observation index actually supplied to the model. Omitted inputs remain absent. Select only ports suitable for the intended audience. The separate `trace` command continues to return a payload-free view.
