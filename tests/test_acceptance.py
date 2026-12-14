@@ -111,6 +111,19 @@ class AcceptanceTests(unittest.TestCase):
             )
             self.assertNotIn("sensitive evidence", json.dumps(selected))
             self.assertNotIn("payload", json.dumps(selected))
+            # Change only a disposable projection input after checking the journal.
+            from gnn_orchestrate.beliefs import project
+
+            replay, frozen = store._verified_snapshot("export")
+            sample = next(m for m in replay["emissions"] if m["source"] == "beacon.belief")
+            for row in ([10**400, 0], [1 + 5e-10, 0], [0.5, 0.500000005], [True, 0]):
+                sample["payload"] = row
+                with self.subTest(row=row), self.assertRaisesRegex(ValueError, "invalid"):
+                    project(replay, frozen, ports)
+            sample["payload"] = [0.5, 0.5000000005]
+            exported = project(replay, frozen, ports)
+            self.assertEqual(exported["samples"][0]["probabilities"], sample["payload"])
+            self.assertEqual(store.export_beliefs("export", ports), plain)
             for names in (["beacon.belief", "beacon.belief"], ["experiment.lamp"]):
                 with self.assertRaises(ValueError):
                     store.export_beliefs("export", names)

@@ -85,7 +85,7 @@ def project(replay, workflow, ports, *, include_inputs=False):
             and isinstance(probs, list)
             and len(probs) == len(labels)
             and all(
-                type(p) in (int, float) and math.isfinite(p) and 0 <= p <= 1
+                type(p) in (int, float) and 0 <= p <= 1
                 for p in probs
             )
             and abs(math.fsum(probs) - 1) <= 1e-9,
