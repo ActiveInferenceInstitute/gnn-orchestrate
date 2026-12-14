@@ -5,12 +5,18 @@ These three experiments exercise the installed router and coordinator on Linux. 
 Install both local checkouts in one environment. These commands start in `gnn-orchestrate` and use a sibling checkout of `gnn-router`.
 
 ```sh
-uv venv --python 3.14 .venv
-uv pip install --python .venv/bin/python ../gnn-router .
-PATH="$PWD/.venv/bin:$PATH" .venv/bin/python examples/acceptance/demonstrate.py all --output /tmp/gnn-beacon-results
+study=$(mktemp -d)
+uv venv --python 3.14 "$study/env"
+uv pip install --python "$study/env/bin/python" ../gnn-router .
+export PATH="$study/env/bin:$PATH"
+python examples/acceptance/demonstrate.py all --output "$study/beacon"
 ```
 
 Choose a new output directory for each run. It contains the original model sources and records, workflows with relative model paths, the committed call journal in `runs.sqlite`, and `report.json`. Omit `--output` to discard the run after its checks. Use `models`, `evidence`, or `collaboration` in place of `all` to run one experiment.
+
+For a replay and two independent exports from this same directory, follow
+[Inspect a retained run](../../README.md#inspect-a-retained-run) in the
+checkout guide. Keep the same shell so `study` points to this experiment.
 
 ## Two GNN models exchange state estimates
 

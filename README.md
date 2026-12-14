@@ -2,6 +2,13 @@
 
 Run a network of Generalized Notation Notation models, local programs, HTTP workers, LLMs, and human reviewers from one Linux coordinator. SQLite retains the workflow, model artifacts, calls, deliveries and evidence journal between processes. The coordinator calls the separately installed `gnn-router` executable to validate and route typed messages.
 
+[Run the beacon experiment](#run-the-demonstrations-from-source) · [Inspect a retained run](#inspect-a-retained-run) · [Recover a waiting task](#operate-the-coordinator)
+
+The smallest experiment follows one belief through two sensors and back
+to the first sensor. It runs locally without a hosted model or API token.
+The [router](https://github.com/ActiveInferenceInstitute/gnn-router)
+handles each delivery. This package schedules calls and preserves the journal.
+
 ## Install a release
 
 Use Python 3.14 or 3.15 on Linux and an authenticated GitHub CLI with
@@ -28,22 +35,45 @@ export PATH="$PWD/.venv/bin:$PATH"
 Build this project and the matching `gnn-router` 2026.12.12 checkout on Linux using Python 3.14 or 3.15. Install the wheels together into a clean virtual environment. Point `GNN_ROUTER_BIN` to the installed router if its executable is outside your PATH. The coordinator package itself uses the Python standard library.
 
 ```sh
-uv build ../gnn-router --out-dir "$PWD/dist/router"
-uv build . --out-dir "$PWD/dist/coordinator"
-uv venv --python 3.14 .venv
-uv pip install --no-index --python .venv/bin/python dist/router/*.whl dist/coordinator/*.whl
-PATH="$PWD/.venv/bin:$PATH" .venv/bin/python examples/acceptance/demonstrate.py all
+study=$(mktemp -d)
+uv build --wheel ../gnn-router --out-dir "$study/wheels"
+uv build --wheel . --out-dir "$study/wheels"
+uv venv --python 3.14 "$study/env"
+uv pip install --no-index --python "$study/env/bin/python" "$study"/wheels/*.whl
+export PATH="$study/env/bin:$PATH"
+python examples/acceptance/demonstrate.py models --output "$study/beacon"
 ```
 
 This walkthrough builds both distributions from source checkouts and installs the local wheels. See the [documentation guide](docs/README.md) for runtime architecture, human and machine adapters, the methods paper and operational traces.
 
-The demonstrations run a two-model feedback experiment, exercise scientific evidence aggregation, and route a real model result through a loopback LLM protocol fixture, a human review, and an authenticated worker. Retain the workflows and SQLite receipts using `--output NEW_DIRECTORY`. See the [acceptance demonstrations](examples/acceptance/) and [Connector and Categorical research-tool adapters](examples/research-tools/README.md).
+To exercise all three demonstrations, replace `models` with `all` and supply a new output directory. This adds evidence aggregation, a loopback LLM protocol fixture, human review and an authenticated worker. See the [acceptance demonstrations](examples/acceptance/) and [Connector and Categorical research-tool adapters](examples/research-tools/README.md).
 
 For a two-observation experiment reproduced by both PyMDP and RxInfer, run the [controlled filtering study](examples/controlled-study/README.md). It includes the categorical analysis, diagram and loss report, journal-verified beliefs, and an offline figure.
 
+## Inspect a retained run
+
+Continue in the same shell. The microphone first reports probabilities
+`[0.2, 0.8]` for quiet and ringing. Combining the lamp reading with that
+posterior gives `[1/9, 8/9]` at the relay. The microphone receives it one
+tick later without a new observation.
+
+```sh
+db="$study/beacon/runs.sqlite"
+gnn-orchestrate --db "$db" replay beacon-run
+gnn-orchestrate --db "$db" trace beacon-run > "$study/trace.json"
+gnn-orchestrate --db "$db" export-beliefs beacon-run \
+  --port beacon.belief --port relay.belief > "$study/beliefs.json"
+```
+
+Count three calls and four deliveries in the trace. Two deliveries reach
+the relay at tick one. Only the separate belief export discloses the
+selected probabilities. Use [gnn-viz](https://github.com/ActiveInferenceInstitute/gnn-viz)
+to render either artifact. Review [what the trace contains](docs/traces.md)
+before sharing it. Keep the SQLite database under operator control.
+
 ## Describe and run a workflow
 
-A workflow uses `gnn-workflow/v1`. Supply an inline topology or its path, a map of destination participant IDs to adapter configurations, and initial outbound messages. An initial source needs only a declared output port. Relative topology model paths resolve against the topology file. GNN adapter model paths resolve against the workflow file. The coordinator freezes their contents and verifies that a model-bound adapter uses the matching record. Operator-managed programs, model services and extensions are separate deployment inputs.
+For your own experiment, replace `workflow.json` below with a trusted workflow file. A workflow uses `gnn-workflow/v1`. Supply an inline topology or its path, a map of destination participant IDs to adapter configurations, and initial outbound messages. An initial source needs only a declared output port. Relative topology model paths resolve against the topology file. GNN adapter model paths resolve against the workflow file. The coordinator freezes their contents and verifies that a model-bound adapter uses the matching record. Operator-managed programs, model services and extensions are separate deployment inputs.
 
 ```sh
 gnn-orchestrate validate workflow.json
