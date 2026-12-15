@@ -37,3 +37,15 @@ Use fresh databases for experiments. Preserve any existing run journal.
 - For model or reader changes, follow [GNN conformance](.github/GNN.md)
   and [compare regenerated records](examples/acceptance/README.md) against
   their pinned originals.
+
+## Read the Institute readiness results
+
+The coordinator runs as a local command that calls external workers. A successful coordinator test leaves the external services subject to their own review.
+
+The [readiness manifest](.aii/readiness.json) declares the Python library
+tier because the package does not operate a persistent HTTP service.
+Its baseline identifies the default commit examined before adoption.
+Keep the local commands above as the project checks. Record the candidate
+commit, interpreter, command, exit status, executed tests and skips together.
+A missing hosted check stays missing in the Institute report. The manifest
+grants no waivers and publishes no status.
