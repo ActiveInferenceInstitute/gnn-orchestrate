@@ -21,7 +21,7 @@ Missing journal identity or unreadable input leaves that lineage claim unresolve
 
 ## First check
 
-Open the [worked case](references/structural-deliveries.md) for the positive, nearby, and rejected inputs.
+Use the [beacon fixture](references/structural-deliveries.md). Return the exact input digest, four delivery records and three delivery ticks. If two traces have the same counts, compare the selected event and its contributor IDs before concluding they describe the same lineage. A missing contributor identifier leaves that event's attribution unresolved even if the visual summary renders.
 
 ## Inputs
 

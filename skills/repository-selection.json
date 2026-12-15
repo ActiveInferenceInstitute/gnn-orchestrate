@@ -1,5 +1,5 @@
 {
-  "host_baseline": "7875815c05cf7e864e39b96fbd4f49ecad1e17b3",
+  "host_baseline": "c86b37268b4a51820b940076e5f66aed9bab2995",
   "host_repository": "ActiveInferenceInstitute/gnn-orchestrate",
   "schema": "aii-host-skill-bundle/v1",
   "selected_ids": [
@@ -46,7 +46,7 @@
     "url": "https://github.com/ActiveInferenceInstitute/gnn-orchestrate/blob/a47a2122231acc94d408333b28c2e6503c7bace2/docs/traces.md"
   },
   "skills_source": {
-    "commit": "457569ea302bb8e776fa773e4202cda7a6b93f58",
+    "commit": "472c77a40b751349e09583bae328e5879249ee55",
     "repository": "ActiveInferenceInstitute/aii-active-inference-skills"
   }
 }
