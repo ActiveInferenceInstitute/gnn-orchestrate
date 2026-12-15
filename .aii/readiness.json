@@ -1,0 +1,11 @@
+{
+  "schema": "aii-readiness/v1",
+  "repo": "ActiveInferenceInstitute/gnn-orchestrate",
+  "tier": "python-library",
+  "standard_version": "1.1.0",
+  "baseline": {
+    "commit": "c73a4f1da281fea36b169ad6e11ee380191c1ea1",
+    "measured_at": "2026-12-15"
+  },
+  "waivers": []
+}
