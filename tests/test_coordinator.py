@@ -4,14 +4,18 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, contextmanager
 from copy import deepcopy
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from threading import Barrier, Event
+from threading import Barrier, Event, Thread
 from unittest.mock import patch
 
 from gnn_orchestrate import adapters
@@ -118,17 +122,11 @@ def isolated_router(command, topology, assets, messages=None, options=()):
     }
 
 
-class CoordinatorTests(unittest.TestCase):
+class WorkflowTestCase(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.store = Store(self.root / "runs.sqlite")
-        self.router = patch(
-            "gnn_orchestrate.workflow._router", side_effect=isolated_router
-        )
-        self.router.start()
-        self.addCleanup(self.router.stop)
 
     def fixture(self, participants, routes, bindings, initial=None, **kw):
         file = self.root / "workflow.json"
@@ -145,6 +143,17 @@ class CoordinatorTests(unittest.TestCase):
         }
         file.write_text(json.dumps(data))
         return file
+
+
+class CoordinatorTests(WorkflowTestCase):
+    def setUp(self):
+        super().setUp()
+        self.store = Store(self.root / "runs.sqlite")
+        self.router = patch(
+            "gnn_orchestrate.workflow._router", side_effect=isolated_router
+        )
+        self.router.start()
+        self.addCleanup(self.router.stop)
 
     def human(self, **opts):
         return self.fixture(
@@ -262,46 +271,6 @@ class CoordinatorTests(unittest.TestCase):
         with patch("gnn_orchestrate.store.time.time", return_value=99999999999):
             self.assertEqual(self.store.resume("expire")["state"], "failed")
         self.assertEqual(self.store.replay("expire")["calls"][0]["state"], "expired")
-
-    def test_uncertain_external_call_and_explicit_reconciliation(self):
-        file = self.fixture(
-            [node("seed", outgoing=["x"]), node("service", ["x"], ["y"])],
-            [edge("seed.x", "service.x")],
-            {"service": {"kind": "http", "url": "http://127.0.0.1:9000/worker"}},
-        )
-        with patch.object(
-            adapters, "invoke", side_effect=adapters.AmbiguousCall("connection lost")
-        ) as call:
-            first = self.store.run(file, "ext")
-            self.assertEqual(first["state"], "uncertain")
-            self.store.resume("ext")
-            self.store.replay("ext")
-            self.assertEqual(call.call_count, 1)
-        ident = first["calls"][0]["id"]
-        self.assertEqual(
-            self.store.reconcile(ident, outputs={"y": 8})["state"], "completed"
-        )
-
-    def test_retry_only_declared_idempotent_call(self):
-        file = self.fixture(
-            [node("seed", outgoing=["x"]), node("service", ["x"], ["y"])],
-            [edge("seed.x", "service.x")],
-            {
-                "service": {
-                    "kind": "http",
-                    "url": "http://127.0.0.1:9000/worker",
-                    "idempotent": True,
-                }
-            },
-        )
-        with patch.object(
-            adapters,
-            "invoke",
-            side_effect=[adapters.AmbiguousCall("unknown"), {"y": 4}],
-        ) as call:
-            result = self.store.run(file, "retry")
-        self.assertEqual(result["state"], "completed")
-        self.assertEqual(call.call_args_list[0].kwargs, call.call_args_list[1].kwargs)
 
     def test_wrong_output_is_atomic(self):
         result = self.store.run(self.human(), "R")
@@ -637,6 +606,45 @@ class CoordinatorTests(unittest.TestCase):
                 self.assertEqual(result["state"], "failed")
                 self.assertEqual(self.store.replay(mode)["deliveries"], [])
 
+    def test_incompatible_reply_router_does_not_retry_idempotent_call(self):
+        for identity in ("version", "reducers"):
+            def corrupt(command, *args):
+                receipt = isolated_router(command, *args)
+                if command == "validate-envelopes" and args[2][0]["source"] == "service.y":
+                    receipt["runtime"][identity] = (
+                        "different" if identity == "version" else {"extra": {"version": "1"}}
+                    )
+                return receipt
+
+            with (
+                self.subTest(identity=identity),
+                recovery_worker() as (base, requests, _),
+                patch.dict(os.environ, no_proxy="127.0.0.1"),
+                patch("gnn_orchestrate.workflow._router", side_effect=corrupt),
+            ):
+                service = node("service", ["x"], ["y"])
+                service["ports"]["y"]["schema"] = "string"
+                file = self.fixture(
+                    [node("seed", outgoing=["x"]), service],
+                    [edge("seed.x", "service.x")],
+                    {
+                        "service": {
+                            "kind": "http",
+                            "url": f"{base}/first",
+                            "timeout": 2,
+                            "idempotent": True,
+                        }
+                    },
+                )
+                result = self.store.run(file, identity)
+                call, = result["calls"]
+                self.assertEqual((result["state"], call["state"]), ("failed", "failed"))
+                self.assertIn("incompatible envelope validation receipt", call["error"])
+                restarted = Store(self.store.path)
+                self.assertEqual(restarted.resume(identity), result)
+                self.assertEqual(restarted.replay(identity)["recorded_outputs"], {})
+                self.assertEqual(requests, [("/first", call["id"], call["id"])])
+
     def test_incorrect_rank_or_validation_rejected_at_admission(self):
         for mode in ("rank", "topology", "count", "runtime"):
 
@@ -692,8 +700,6 @@ class CoordinatorTests(unittest.TestCase):
                 snapshot(wf)
 
     def test_blocked_run_never_prevents_next_run_sweep(self):
-        from threading import Thread
-
         from gnn_orchestrate.cli import sweep
 
         first, advanced, release, done = Event(), Event(), Event(), Event()
@@ -771,3 +777,222 @@ class CoordinatorTests(unittest.TestCase):
         self.assertAlmostEqual(vector[0], 0.3)
         self.assertAlmostEqual(vector[1], 0.7)
         self.assertEqual(result["deliveries"][-1]["evidence_ids"], ["first", "second"])
+
+
+@contextmanager
+def recovery_worker(*, retry_status=200):
+    requests, effects, receipts = [], [], {}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def do_POST(self):
+            request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            key = self.headers["Idempotency-Key"]
+            requests.append((self.path, key, request["call_id"]))
+            retry = self.path == "/retry"
+            repeated = retry and key in receipts
+            if repeated:
+                outputs = receipts[key]
+            else:
+                outputs = {"y": f"fixture-private-receipt{self.path}"}
+                effects.append((self.path, request["call_id"], outputs))
+                if retry:
+                    receipts[key] = outputs
+
+            status = retry_status if repeated else 200
+            if status != 200:
+                outputs = {"error": "receipt unavailable"}
+            elif self.path == "/unconfirmed":
+                outputs = {"fixture-private-port": outputs["y"]}
+            data = json.dumps(outputs).encode()
+            self.send_response(status)
+            # Close early after recording the effect, even though the bytes
+            # sent make up a valid JSON object.
+            lost = retry and not repeated
+            self.send_header("Content-Length", str(len(data) + int(lost)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, args=(0.05,), daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}", requests, effects
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+class DeliveryRecoveryTests(WorkflowTestCase):
+    def setUp(self):
+        super().setUp()
+        self.router_bin = shutil.which(os.environ.get("GNN_ROUTER_BIN", "gnn-router"))
+        if not self.router_bin:
+            self.skipTest("install gnn-router for delivery restart coverage")
+        self.dbfile = self.root / "runs.sqlite"
+
+    def cli(self, *args, expected=0, offline=False):
+        router = str(self.root / "offline-router") if offline else self.router_bin
+        with subprocess.Popen(
+            [sys.executable, "-m", "gnn_orchestrate.cli", "--db", self.dbfile, *args],
+            env={
+                **os.environ,
+                "GNN_ROUTER_BIN": router,
+                "TMPDIR": str(self.root),
+                "no_proxy": "127.0.0.1",
+            },
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+        ) as process:
+            try:
+                stdout, stderr = process.communicate(timeout=15)
+            except subprocess.TimeoutExpired:
+                # The router inherits this test's group and can outlive the CLI.
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                raise
+        self.assertEqual(process.returncode, expected, stderr or stdout)
+        return loads(stdout)
+
+    def start(self, base):
+        downstream = ("retry", "unconfirmed")
+        participants = [
+            node("seed", outgoing=["x"]),
+            *(node(name, ["x"], ["y"]) for name in ("first", *downstream)),
+        ]
+        for participant in participants:
+            for port in participant["ports"].values():
+                port["schema"] = "string"
+        bindings = {
+            name: {"kind": "http", "url": f"{base}/{name}", "timeout": 2}
+            for name in ("first", *downstream)
+        }
+        bindings["retry"].update(idempotent=True, max_attempts=2, expires_after=300)
+        workflow = self.fixture(
+            participants,
+            [edge("seed.x", "first.x"), *(edge("first.y", f"{n}.x") for n in downstream)],
+            bindings,
+            [
+                {
+                    "id": "fixture-private-evidence",
+                    "source": "seed.x",
+                    "payload": "fixture-private-input",
+                }
+            ],
+        )
+        first = self.cli("run", workflow, "--id", "recovery", expected=1)
+        workflow.unlink()
+        calls = {call["participant"]: call for call in first["calls"]}
+        self.assertEqual(
+            {name: (call["state"], call["attempt"]) for name, call in calls.items()},
+            {"first": ("done", 1), "retry": ("ready", 1), "unconfirmed": ("uncertain", 1)},
+        )
+        return first, calls
+
+    def reconcile_accepted(self, calls, effects):
+        ident = calls["unconfirmed"]["id"]
+        verified = next(outputs for _, call, outputs in effects if call == ident)
+        return self.cli("reconcile", ident, "--outputs", json.dumps(verified))
+
+    def test_restart_retries_only_confirmed_idempotent_effect(self):
+        with recovery_worker() as (base, requests, effects):
+            first, calls = self.start(base)
+            initial_requests = [
+                (f"/{name}", call["id"], call["id"]) for name, call in calls.items()
+            ]
+            self.assertCountEqual(requests, initial_requests)
+            self.assertCountEqual(
+                [(d["source"], d["target"]) for d in first["deliveries"]],
+                [
+                    ("seed.x", "first.x"),
+                    ("first.y", "retry.x"),
+                    ("first.y", "unconfirmed.x"),
+                ],
+            )
+
+            pending = self.cli("replay", "recovery", offline=True)
+            self.assertEqual(pending["integrity"], "verified")
+            self.assertEqual(set(pending["recorded_outputs"]), {calls["first"]["id"]})
+            self.assertEqual(self.cli("resume", "recovery", expected=1), first)
+            self.assertEqual(self.cli("replay", "recovery", offline=True), pending)
+            self.assertCountEqual(requests, initial_requests)
+
+            recovered = self.reconcile_accepted(calls, effects)
+            self.assertEqual(recovered["state"], "completed")
+            self.assertEqual(recovered["deliveries"], first["deliveries"])
+            recovered_calls = {call["participant"]: call for call in recovered["calls"]}
+            self.assertEqual(recovered_calls["first"], calls["first"])
+            retry_id = calls["retry"]["id"]
+            self.assertEqual(recovered_calls["retry"]["attempt"], 2)
+            self.assertEqual(self.cli("resume", "recovery"), recovered)
+
+            replay = self.cli("replay", "recovery", offline=True)
+            trace = self.cli("trace", "recovery", offline=True)
+            self.assertEqual(replay["calls"], recovered["calls"])
+            self.assertEqual(replay["deliveries"], first["deliveries"])
+            self.assertEqual(replay["workflow_sha256"], pending["workflow_sha256"])
+            self.assertEqual(
+                replay["recorded_outputs"],
+                {ident: outputs for _, ident, outputs in effects},
+            )
+            self.assertCountEqual(
+                [(path, ident, ident) for path, ident, _ in effects], initial_requests
+            )
+            self.assertCountEqual(
+                requests, [*initial_requests, ("/retry", retry_id, retry_id)]
+            )
+
+        self.assertEqual(self.cli("replay", "recovery", offline=True), replay)
+        self.assertEqual(self.cli("trace", "recovery", offline=True), trace)
+        self.assertEqual(trace["journal_sha256"], replay["journal_sha256"])
+        self.assertEqual(
+            [delivery["id"] for delivery in trace["deliveries"]],
+            [delivery["id"] for delivery in first["deliveries"]],
+        )
+        self.assertEqual(
+            [
+                event["data"]["attempt"]
+                for event in trace["events"]
+                if event["kind"] == "call.dispatched"
+                and event["data"]["call"] == retry_id
+            ],
+            [1, 2],
+        )
+        public = json.dumps(trace)
+        for private in ("fixture-private", '"payload"', '"inputs"', '"outputs"', '"error"'):
+            self.assertNotIn(private, public)
+
+    def test_expired_retry_does_not_erase_uncertainty(self):
+        with recovery_worker() as (base, requests, _):
+            _, calls = self.start(base)
+            ident = calls["retry"]["id"]
+            # Make the stored deadline elapse between coordinator processes.
+            with closing(sqlite3.connect(self.dbfile)) as db, db:
+                db.execute("UPDATE calls SET expires=0 WHERE id=?", (ident,))
+            resumed = self.cli("resume", "recovery", expected=1)
+            call = next(c for c in resumed["calls"] if c["id"] == ident)
+            self.assertEqual((resumed["state"], call["state"]), ("uncertain", "uncertain"))
+            self.assertEqual(requests.count(("/retry", ident, ident)), 1)
+
+    def test_rejected_retry_does_not_confirm_prior_effect(self):
+        self.assert_unconfirmed_after_retry(400)
+
+    def test_unconfirmed_retry_stops_at_attempt_limit(self):
+        self.assert_unconfirmed_after_retry(503)
+
+    def assert_unconfirmed_after_retry(self, status):
+        with recovery_worker(retry_status=status) as (base, requests, effects):
+            _, calls = self.start(base)
+            resumed = self.reconcile_accepted(calls, effects)
+            ident = calls["retry"]["id"]
+            call = next(c for c in resumed["calls"] if c["id"] == ident)
+            self.assertEqual((resumed["state"], call["state"]), ("uncertain", "uncertain"))
+            self.assertEqual(call["attempt"], 2)
+            self.assertEqual(self.cli("resume", "recovery", expected=1), resumed)
+            self.assertEqual(requests.count(("/retry", ident, ident)), 2)

@@ -4,9 +4,33 @@ The coordinator accepts a frozen `gnn-workflow/v1` and requests `gnn-route-sched
 
 Each `resume` operation evaluates a bounded logical clock. The next frontier is the earliest unprocessed tick followed by the earliest zero-delay rank. The emission index selects a particular run, model output and tick. Positive delays and acyclic same-tick routes mean that each destination's processed ticks increase monotonically. The coordinator submits all eligible destinations at a tick and rank to one router subprocess. The coordinator does this work outside the SQLite writer transaction. It checks the run revision before committing its staged calls, so cancellation and competing workers can make progress during the calculation.
 
-The adapter timeout must be greater than zero and at most 300 seconds. It governs a single invocation. `lease_seconds` controls ownership and `expires_after` limits how long the task remains eligible. An expired in-flight external request enters the uncertain state. The operator can record its verified outcome or authorize a retry. Human approval, worker leases and cancellation follow the same lifecycle after restart.
-
 Opening a baseline database adds indexes, derived schedules, revision bookkeeping and triggers. Existing runs, model snapshots, IDs, events, digests and leases keep their original representation. Back up the database using a consistent SQLite backup before deploying a new build. The test suite opens a saved SQL dump from the baseline commit, checks its prior checksum, and finishes the same outstanding task. Upgrade the coordinator and companion router together before resuming runs. Use one coordinator service per host-local SQLite database.
+
+## Recover an unconfirmed delivery
+
+Restart against the same database and use `resume RUN_ID`. Completed calls
+and their deliveries are not repeated. `lease_seconds` controls ownership,
+`expires_after` limits eligibility, and the adapter `timeout` must be
+positive and no greater than 300 seconds for each invocation. Deadlines
+and leases still apply after restart.
+
+A reply can be truncated or invalid even after the operation took effect.
+Automatic retries for external calls require `idempotent: true` and
+remaining time and attempts (`max_attempts` defaults to two, including
+the first call).
+The retry uses the original call ID as its HTTP `Idempotency-Key`. Enable
+this only when the worker actually deduplicates that key and can return
+the original result. A local router failure, such as a runtime or plugin
+receipt that conflicts with the frozen workflow, does not trigger another
+worker request.
+
+An unconfirmed call remains `uncertain` if it cannot be retried safely,
+the deadline passes, or a later rejection cannot settle the first
+attempt. Use `reconcile CALL_ID --outputs JSON` to record independently
+verified outputs, or `reconcile CALL_ID --retry` only after confirming a
+repeat is safe. `replay` and `trace` read the retained run without issuing
+calls. Use the [structural trace](traces.md), not the operator's replay,
+to share the delivery history without private journal payloads.
 
 ## Admission, batches and service scheduling
 
@@ -25,5 +49,3 @@ would otherwise become the same text when the coordinator saves a reply.
 The coordinator rejects that input before dispatch or recording. Correct
 the key and retry an unexpired claim. A retry of a completed reply still
 has to match the recorded JSON. Keep the existing journal when upgrading.
-For calls already issued with uncertain outcomes, reconcile with the
-participant before any retry.
