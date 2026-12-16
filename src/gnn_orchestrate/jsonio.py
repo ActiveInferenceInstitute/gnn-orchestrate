@@ -27,7 +27,25 @@ def loads(data):
     )
 
 
+def check_keys(value):
+    """Require JSON object names before json.dumps silently converts Python keys."""
+    pending = [value]
+    seen = set()
+    while pending:
+        item = pending.pop()
+        if not isinstance(item, (dict, list, tuple)) or id(item) in seen:
+            continue
+        seen.add(id(item))
+        if isinstance(item, dict):
+            if any(not isinstance(name, str) for name in item):
+                raise ValueError("JSON object keys must be strings")
+            pending.extend(item.values())
+        else:
+            pending.extend(item)
+
+
 def encode(value):
+    check_keys(value)
     return json.dumps(
         value,
         ensure_ascii=False,
