@@ -21,7 +21,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-from .jsonio import loads as strict_loads
+from .jsonio import check_keys, loads as strict_loads
 
 LIMIT = 1024 * 1024
 RECORD_LIMIT = 16 * LIMIT
@@ -397,6 +397,11 @@ def invoke(spec: dict, inputs: dict, *, call_id: str) -> dict:
         raise AdapterError("call requires an ID and named input ports")
     if not call_id.isascii() or any(ord(ch) < 33 or ord(ch) > 126 for ch in call_id):
         raise AdapterError("call ID must contain visible ASCII characters")
+    try:
+        check_keys(inputs)
+        check_keys(spec)
+    except ValueError as exc:
+        raise AdapterError(str(exc)) from exc
     if kind == "gnn":
         return _inference(spec, inputs)
     if kind == "exec":

@@ -15,3 +15,15 @@ Admission stores the router package and plugin identities and verifies the topol
 At each tick and rank the coordinator submits a single `gnn-route-batch/v1` request. It checks the result against the expected destinations, eligible source messages and route indices, original message digests, ordered evidence ancestry, input port type and shape, and each delivery checksum. It commits only after the whole batch passes and the SQLite revision still matches. Changing an admitted run's router or plugin identity prevents further dispatch. Keep the original wheels and enabled plugin set to resume that run.
 
 The service sweeps up to four active runs concurrently in round-robin order, granting one coordinator step per sweep. The per-workflow `max_parallel` setting bounds adapter dispatches within a run. Interactive `resume` still advances the selected run until it waits or reaches a terminal state.
+
+## Preserve field names on retry
+
+Python callers must use string keys at every depth in a participant
+specification, its inputs and the outputs sent to the journal. For example,
+`{"y": [{"1": 3}]}` is valid JSON data. An integer key inside that list
+would otherwise become the same text when the coordinator saves a reply.
+The coordinator rejects that input before dispatch or recording. Correct
+the key and retry an unexpired claim. A retry of a completed reply still
+has to match the recorded JSON. Keep the existing journal when upgrading.
+For calls already issued with uncertain outcomes, reconcile with the
+participant before any retry.
