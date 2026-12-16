@@ -6,4 +6,4 @@ authors:
   - name: Active Inference Institute
 repository-code: https://github.com/ActiveInferenceInstitute/gnn-orchestrate
 license: Apache-2.0
-version: "2026.12.12"
+version: "2026.12.16"
