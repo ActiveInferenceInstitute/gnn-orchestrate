@@ -362,6 +362,9 @@ def _external(spec: dict, inputs: dict, call_id: str) -> dict:
                     raise AmbiguousCall("external response timed out")
                 chunk = response.read1(min(65536, LIMIT + 1 - len(data)))
                 if not chunk:
+                    # read1 can reach EOF with part of Content-Length still owed.
+                    if response.length:
+                        raise AmbiguousCall("external response was truncated")
                     break
                 data.extend(chunk)
     except urllib.error.HTTPError as exc:

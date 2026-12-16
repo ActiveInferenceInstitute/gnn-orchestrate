@@ -59,14 +59,18 @@ def endpoint():
                 return
             payloads = {
                 "/call": {"result": body.get("inputs")},
+                "/truncated": {"result": body.get("inputs")},
                 "/v1/chat/completions": {
                     "choices": [{"message": {"content": "remote result"}}]
                 },
                 "/api/chat": {"message": {"content": "local result"}},
             }
+            data = json.dumps(payloads.get(self.path, {})).encode()
             self.send_response(503 if self.path == "/broken" else 200)
+            if self.path == "/truncated":
+                self.send_header("Content-Length", str(len(data) + 1))
             self.end_headers()
-            self.wfile.write(json.dumps(payloads.get(self.path, {})).encode())
+            self.wfile.write(data)
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -329,6 +333,26 @@ class AdapterTests(unittest.TestCase):
                     "Bearer testing",
                     "http1",
                 ),
+            )
+
+    def test_http_does_not_accept_json_from_a_truncated_response(self):
+        with endpoint() as (base, seen):
+            with self.assertRaisesRegex(AmbiguousCall, "truncated"):
+                invoke(
+                    {"kind": "http", "url": base + "/truncated", "timeout": 2},
+                    {"n": 3},
+                    call_id="truncated-call",
+                )
+            self.assertEqual(
+                seen,
+                [
+                    (
+                        "/truncated",
+                        {"call_id": "truncated-call", "inputs": {"n": 3}},
+                        None,
+                        "truncated-call",
+                    )
+                ],
             )
 
     def test_http_rejects_redirect_and_marks_ambiguous(self):
