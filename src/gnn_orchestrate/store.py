@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 from . import adapters
-from .contracts import matches
+from .contracts import verify_payload
 from .frontier import next_inputs
 from .jsonio import loads as strict_loads
 from .workflow import (
@@ -52,6 +52,10 @@ CREATE INDEX IF NOT EXISTS delivery_tick ON deliveries(run_id,json_extract(data,
 CREATE INDEX IF NOT EXISTS calls_run ON calls(run_id,state);
 CREATE INDEX IF NOT EXISTS events_run ON events(run_id,seq);
 """
+
+
+class _InvalidOutputs(ValueError):
+    """The reply itself violates the frozen output contract."""
 
 
 class Store:
@@ -272,11 +276,15 @@ class Store:
             if row["state"] == "uncertain":
                 continue
             if row["expires"] is not None and row["expires"] <= now:
-                external = (
-                    row["state"] == "running"
-                    and strict_loads(row["spec"])["kind"] != "gnn"
-                ) or (row["state"] == "claimed" and row["role"] == "worker")
-                state = "uncertain" if external else "expired"
+                # A ready or pending retry does not settle the earlier attempt.
+                issued = row["attempt"] > 0 and (
+                    row["role"] == "worker"
+                    or (
+                        row["role"] == "adapter"
+                        and strict_loads(row["spec"])["kind"] != "gnn"
+                    )
+                )
+                state = "uncertain" if issued else "expired"
             elif row["lease"] is not None and row["lease"] <= now:
                 if row["state"] == "claimed" and row["role"] == "human":
                     state = "pending"
@@ -381,12 +389,20 @@ class Store:
 
     def _invoke(self, item):
         call, token, spec, inputs, standalone = item
+        external = spec["kind"] != "gnn"
         try:
             # Previously persisted runs may predate admission checks for standalone models.
             if standalone:
                 qualify_standalone_model(spec)
             outputs = adapters.invoke(spec, inputs, call_id=call)
-            prepared = self._prepare_outputs(call, outputs)
+            try:
+                prepared = self._prepare_outputs(call, outputs)
+            except _InvalidOutputs as exc:
+                if not external:
+                    raise
+                raise adapters.AmbiguousCall(
+                    f"unusable external response: {exc}"
+                ) from exc
             error = None
         except Exception as exc:
             outputs = None
@@ -425,7 +441,13 @@ class Store:
                 and self._safe_retry(row)
                 and row["attempt"] < spec.get("max_attempts", 2)
             )
-            state = "ready" if retry else "uncertain" if ambiguous else "failed"
+            if retry:
+                state = "ready"
+            elif ambiguous or (external and row["attempt"] > 1):
+                # A rejected retry cannot confirm what happened on an earlier attempt.
+                state = "uncertain"
+            else:
+                state = "failed"
             db.execute(
                 "UPDATE calls SET state=?,error=?,lease=NULL,token=NULL WHERE id=?",
                 (state, str(error), call),
@@ -451,18 +473,27 @@ class Store:
             ]
 
         if not isinstance(outputs, dict):
-            raise ValueError("outputs must be an object keyed by output port")
+            raise _InvalidOutputs("outputs must be an object keyed by output port")
         ports = next(
             p["ports"] for p in wf["topology"]["participants"] if p["id"] == row["node"]
         )
+        shapes = wf.get("router_contract", {}).get("model_shapes", {})
         for key, value in outputs.items():
-            if key not in ports or ports[key]["direction"] != "out":
-                raise ValueError(f"unknown output {row['node']}.{key}")
-            expected = ports[key]["schema"]
-            if not matches(value, expected):
-                raise ValueError(f"{row['node']}.{key} requires {expected}")
+            name = f"{row['node']}.{key}"
+            port = ports.get(key)
+            if port is None or port["direction"] != "out":
+                raise _InvalidOutputs(f"unknown output {name}")
+            if name in shapes:
+                port = {**port, "shape": shapes[name]}
+            try:
+                verify_payload(port, value)
+            except ValueError as exc:
+                raise _InvalidOutputs(f"invalid output {name}: {exc}") from exc
         # Validate serializability for every port before writing the first emission.
-        encoded = encode(outputs)
+        try:
+            encoded = encode(outputs)
+        except (ValueError, TypeError) as exc:
+            raise _InvalidOutputs(str(exc)) from exc
         lineage = wf["adapters"][row["node"]].get("output_lineage", {})
         emitted = {}
         outbound = []
