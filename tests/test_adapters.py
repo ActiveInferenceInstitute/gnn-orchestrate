@@ -1,5 +1,6 @@
 import hashlib
 import json
+import math
 import os
 import sys
 import tempfile
@@ -7,6 +8,7 @@ import threading
 import unittest
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from fractions import Fraction
 from pathlib import Path
 from unittest.mock import patch
 
@@ -136,6 +138,78 @@ class AdapterTests(unittest.TestCase):
                     call_id="x",
                 )
                 self.assertAlmostEqual(result["belief"][0], 0.25 * 0.8 + 0.75 * 0.3)
+
+    def test_coordinate_bounds_apply_before_sum_tolerance(self):
+        for name, value, inputs in [
+            ("D_vector", [1 + 1e-10, 0], {}),
+            ("D_vector", [10**400, 0], {}),
+            ("A_matrix", [[1 + 1e-10, 0], [0, 1]], {"observation": 0}),
+            # Check action 1 even when only action 0 is requested.
+            ("B_matrix", [[[1, 0], [0, 1]], [[0, 1 + 1e-10], [1, 0]]], {"action": 0}),
+        ]:
+            rec = record()
+            rec["extraction"][name] = value
+            with self.subTest(field=name), self.assertRaises(AdapterError):
+                invoke({"kind": "gnn", "model": rec}, inputs, call_id="bounds")
+
+    def test_rare_observations_preserve_relative_support(self):
+        tiny = math.ulp(0.0)
+        for prior, row in [
+            ([0.4, 0.6], [tiny, tiny]),
+            ([0.4, 0.6], [tiny, 2 * tiny]),
+            ([1e-200, 1], [1e-200, 0]),
+            ([0, 1], [0, tiny]),
+        ]:
+            rec = record()
+            rec["extraction"]["A_matrix"] = [row, [1 - x for x in row]]
+            weights = [
+                Fraction(p) * Fraction(likelihood)
+                for p, likelihood in zip(prior, row, strict=True)
+            ]
+            expected = [float(x / sum(weights)) for x in weights]
+            with self.subTest(prior=prior, likelihood=row):
+                out = invoke(
+                    {"kind": "gnn", "model": rec},
+                    {"prior": prior, "observation": 0},
+                    call_id="rare",
+                )
+                self.assertEqual(out["belief"], expected)
+                self.assertEqual(json.loads(json.dumps(out)), out)
+
+    def test_subnormal_prediction_keeps_support_through_conditioning(self):
+        # P(next=0) = prior[0] * B[0,0,0] = 1e-400. Only next=0 can
+        # emit observation 0. Its probability falls below binary64 range.
+        for name, axes in [
+            ("next_state_previous_state_action", (0, 1, 2)),
+            ("action_previous_state_next_state", (2, 1, 0)),
+            ("action_next_state_previous_state", (2, 0, 1)),
+        ]:
+            rec = record()
+            ext = rec["extraction"]
+            ext["A_matrix"] = [[1, 0], [0, 1]]
+            ext["matrix_provenance"] = {"B": {"stored_order": name}}
+            ext["B_matrix"] = [[[0.5, 0.5] for _ in range(2)] for _ in range(2)]
+            for previous in range(2):
+                for following in range(2):
+                    coords = (following, previous, 0)
+                    i, j, k = (coords[x] for x in axes)
+                    ext["B_matrix"][i][j][k] = (
+                        float(following) if previous else [1e-200, 1.0][following]
+                    )
+            spec = {"kind": "gnn", "model": rec}
+            inputs = {"prior": [1e-200, 1], "action": 0}
+            with self.subTest(order=name):
+                result = invoke(spec, {**inputs, "observation": 0}, call_id="rare")
+                self.assertEqual(result["belief"], [1.0, 0.0])
+                self.assertEqual(
+                    invoke(spec, inputs, call_id="predict")["belief"], [0.0, 1.0]
+                )
+                with self.assertRaisesRegex(AdapterError, "zero evidence"):
+                    invoke(
+                        spec,
+                        {"prior": [0, 1], "action": 0, "observation": 0},
+                        call_id="impossible",
+                    )
 
     def test_reject_invalid_model_and_impossible_observation(self):
         with self.assertRaisesRegex(AdapterError, "digest mismatch"):
