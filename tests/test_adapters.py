@@ -79,6 +79,13 @@ def endpoint():
 
 
 class AdapterTests(unittest.TestCase):
+    def test_reject_lossy_keys_before_dispatch(self):
+        for kind, target in [("exec", "_exec"), ("http", "_external"), ("gnn", "_inference")]:
+            with self.subTest(kind=kind), patch("gnn_orchestrate.adapters." + target) as call:
+                with self.assertRaisesRegex(AdapterError, "string"):
+                    invoke({"kind": kind}, {"x": [{"1": 4, 1: 5}]}, call_id="first")
+                call.assert_not_called()
+
     def test_condition_and_propagate(self):
         rec = record()
         spec = {"kind": "gnn", "model": rec, "source_sha256": rec["source"]["sha256"]}

@@ -1,5 +1,6 @@
 """The coordinator's scheduling and durable-work contract at its process boundary."""
 
+import hashlib
 import json
 import os
 import shutil
@@ -151,6 +152,37 @@ class CoordinatorTests(unittest.TestCase):
             [edge("seed.x", "review.x")],
             {"review": {"kind": "human", **opts}},
         )
+
+    def test_digest_requires_string_keys_at_every_depth(self):
+        valid = {"z": ({"1": 3},), "a": True}
+        expected = hashlib.sha256(b'{"a":true,"z":[{"1":3}]}').hexdigest()
+        self.assertEqual(digest(valid), expected)
+        for name in [None, True, 1, 0.5]:
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "string"):
+                digest({"z": ({name: 3},)})
+
+    def test_response_keys_survive_the_journal_unchanged(self):
+        review = node("review", ["x"], ["y"])
+        review["ports"]["y"]["schema"] = "object"
+        path = self.fixture(
+            [node("seed", outgoing=["x"]), review],
+            [edge("seed.x", "review.x")],
+            {"review": {"kind": "human"}},
+        )
+        self.store.run(path, "keys")
+        ident = self.store.tasks("human", "alice")[0]["id"]
+        self.store.claim(ident, "human", "alice")
+        wrong = {"y": {"nested": [{1: 3}]}}
+        right = {"y": {"nested": [{"1": 3}]}}
+        with self.assertRaisesRegex(ValueError, "string"):
+            self.store.respond(ident, "human", "alice", wrong)
+        self.assertEqual(self.store.replay("keys")["recorded_outputs"], {})
+        completed = self.store.respond(ident, "human", "alice", right)
+        fresh = Store(self.store.path)
+        self.assertEqual(fresh.respond(ident, "human", "alice", right), completed)
+        with self.assertRaisesRegex(ValueError, "string"):
+            fresh.respond(ident, "human", "alice", wrong)
+        self.assertEqual(fresh.replay("keys")["integrity"], "verified")
 
     def test_restart_and_duplicate_reply(self):
         path = self.human(assigned_to="alice")
