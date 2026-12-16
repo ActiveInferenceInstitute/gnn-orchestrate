@@ -32,7 +32,7 @@ export PATH="$PWD/.venv/bin:$PATH"
 
 ## Run the demonstrations from source
 
-Build this project and the matching `gnn-router` 2026.12.12 checkout on Linux using Python 3.14 or 3.15. Install the wheels together into a clean virtual environment. Point `GNN_ROUTER_BIN` to the installed router if its executable is outside your PATH. The coordinator package itself uses the Python standard library.
+Build this project and the matching `gnn-router` 2026.12.16 checkout on Linux using Python 3.14 or 3.15. Install the wheels together into a clean virtual environment. Point `GNN_ROUTER_BIN` to the installed router if its executable is outside your PATH. The coordinator package itself uses the Python standard library.
 
 ```sh
 study=$(mktemp -d)
