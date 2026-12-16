@@ -20,6 +20,30 @@ This adapter implements filtering for one finite state factor and observation mo
 
 Indices are zero-based. Each A column and each B next-state slice must be a probability distribution. Zero evidence is a reported model failure. A prior-only step passes the belief forward. For other families, use an executable or service adapter with a qualified numerical backend. The acceptance examples include two source-bound upstream records that can be regenerated from their Markdown files.
 
+### Rare observations
+
+The input sum tolerance of `1e-8` applies to the total mass only. Every
+coordinate must be between zero and one, including transitions for actions
+that were not selected.
+
+For example, let the prior be `[0.4, 0.6]` and let a rare observation have
+the same positive likelihood in both states. Its posterior must retain the
+same odds. At the smallest positive binary64 likelihood, multiplying each
+prior weight by the likelihood in floating point can produce zero in one
+coordinate and a positive weight in the other.
+
+The participant keeps its usual floating-point calculation for ordinary
+products. When a positive product enters the subnormal range or rounds to
+zero, it recomputes affected transition rows or the conditioning step with
+exact ratios of the supplied binary values. If an action and observation
+arrive together, the transition keeps this precision through conditioning.
+A genuinely impossible observation still fails.
+
+Returned beliefs use binary64. A prediction sent as a separate message can
+therefore lose probabilities smaller than the representable range. Supply
+the action and observation in the same call when that distinction matters.
+A probability already parsed as zero cannot be recovered.
+
 ## Local programs and model services
 
 | Kind | Configuration | Wire format |
