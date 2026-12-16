@@ -11,11 +11,13 @@ import re
 import selectors
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -58,9 +60,7 @@ def _dim(value: Any, name: str) -> int:
 def _law(values: Any, size: int, name: str) -> list[float]:
     if not isinstance(values, list) or len(values) != size:
         raise AdapterError(f"{name} must have {size} entries")
-    if any(
-        type(x) not in (int, float) or not math.isfinite(x) or x < 0 for x in values
-    ):
+    if any(type(x) not in (int, float) or not 0 <= x <= 1 for x in values):
         raise AdapterError(f"{name} contains an invalid probability")
     if not math.isclose(math.fsum(values), 1.0, abs_tol=1e-8):
         raise AdapterError(f"{name} must sum to one")
@@ -138,19 +138,52 @@ def _predict(ext: dict, prior: list, action: Any) -> list:
         )
     ):
         raise AdapterError("B_matrix dimensions disagree with its axis declaration")
+
+    def transition(nxt, prev, u):
+        indices = (nxt, prev, u)
+        i, j, k = (indices[a] for a in axes)
+        return b[i][j][k]
+
     result = [0.0] * n
+    rare = set()
     for u in range(actions):
         for prev in range(n):
-            column = []
-            for nxt in range(n):
-                indices = (nxt, prev, u)
-                i, j, k = (indices[a] for a in axes)
-                column.append(b[i][j][k])
+            column = [transition(nxt, prev, u) for nxt in range(n)]
             _law(column, n, "B[:,previous,action]")
             if u == action:
                 for nxt, p in enumerate(column):
-                    result[nxt] += p * prior[prev]
+                    mass = p * prior[prev]
+                    if p and prior[prev] and mass < sys.float_info.min:
+                        rare.add(nxt)
+                    result[nxt] += mass
+    # A later observation can amplify a transition below binary64 range.
+    # Recompute only affected rows and keep them exact through conditioning.
+    for nxt in rare:
+        result[nxt] = sum(
+            Fraction(transition(nxt, prev, action)) * Fraction(weight)
+            for prev, weight in enumerate(prior)
+        )
     return result
+
+
+def _condition(prior, row):
+    weighted = [p * likelihood for p, likelihood in zip(prior, row, strict=True)]
+    if any(
+        isinstance(p, Fraction) or (p and likelihood and mass < sys.float_info.min)
+        for p, likelihood, mass in zip(prior, row, weighted, strict=True)
+    ):
+        # Binary64 can turn a positive product into zero, or round two
+        # distinct subnormal products to the same value before division.
+        weighted = [
+            Fraction(p) * Fraction(likelihood)
+            for p, likelihood in zip(prior, row, strict=True)
+        ]
+        evidence = sum(weighted)
+    else:
+        evidence = math.fsum(weighted)
+    if evidence == 0:
+        raise AdapterError("zero evidence for observation under predicted prior")
+    return [float(w / evidence) for w in weighted]
 
 
 def _inference(spec: dict, inputs: dict) -> dict:
@@ -176,11 +209,9 @@ def _inference(spec: dict, inputs: dict) -> dict:
             raise AdapterError("A_matrix must be observation by state")
         for column in zip(*a):
             _law(list(column), m, "A[:,state]")
-        weighted = [p * likelihood for p, likelihood in zip(prior, a[obs])]
-        evidence = math.fsum(weighted)
-        if evidence == 0:
-            raise AdapterError("zero evidence for observation under predicted prior")
-        prior = [w / evidence for w in weighted]
+        prior = _condition(prior, a[obs])
+    elif action_key in inputs:
+        prior = [float(p) for p in prior]
     return {spec.get("output_port", "belief"): prior}
 
 
