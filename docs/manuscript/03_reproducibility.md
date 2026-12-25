@@ -13,3 +13,15 @@ Let $S$ denote the hidden state, $H$ the observation history already available a
 The fixture illustrates the distinction. Starting at even odds, the microphone supplies a likelihood ratio of four and the lamp supplies two. The combined odds are eight to one. Copying the posterior to the next tick under the identity transition leaves the probability at $8/9$. Treating the entire returned estimate as fresh independent evidence relative to the same uniform prior would give odds of $64$ to one and probability $64/65$. The latter number is a counterfactual error, absent from the recorded run.
 
 A change in tick is insufficient to establish independence. Delays break scheduling cycles. Preserving evidence ancestry addresses repeated observations. Neither mechanism establishes the statistical independence of distinct physical signals.
+
+# Conclusion
+
+The coordinator keeps together three things that a bare message lacks: the logical time at which evidence was produced, the identity of that evidence, and a durable record of each call. In the two-model example the ringing probability rose from 0.8 to 8/9, and the feedback step left it there, as the conditional independence argument requires. Competing resumes, a cancellation during a pending calculation and an upgrade from an older database each left one consistent record. An indexed lookup removed the cost of decoding the whole history in the measured access pattern. The guarantee stops at the local record. External services must honor idempotency keys, and the statistical independence of two signals remains a judgment of the modeler.
+
+# Availability
+
+The coordinator, the beacon models, the receipts and the measurement scripts are in the [public repository](https://github.com/ActiveInferenceInstitute/gnn-orchestrate). Version 2026.12.16 is archived on Zenodo [@gnnorchestrate]. The router [@gnnrouter] and the viewer that draws the exported traces [@gnnviz] have their own archives. The repository, including this text and its figures, is available under the Apache License 2.0.
+
+## Authorship and AI assistance
+
+Daniel Ari Friedman is the named author. AI tools, including Claude, assisted with numerical checks, literature search, figures and writing. This is a preprint. The computational checks do not constitute independent peer review.
