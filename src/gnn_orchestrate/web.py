@@ -6,6 +6,7 @@ import hmac
 import json
 import os
 import re
+import sqlite3
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlsplit
@@ -267,7 +268,7 @@ def make_server(store, host="127.0.0.1", port=8080, *, environ=None):
                     403, {"error": "token role cannot access this endpoint"}
                 )
             actor = identity[1]
-            if method == "GET" and action is None:
+            if method == "GET" and action is None and identifier is None:
                 return self.reply(
                     200,
                     {
@@ -307,12 +308,14 @@ def make_server(store, host="127.0.0.1", port=8080, *, environ=None):
                     return self.reply(
                         400, {"error": "supply named output ports in outputs"}
                     )
-                result = store.respond(task_id, role, actor, body["outputs"])
+                result = store.respond(
+                    task_id, role, actor, body["outputs"], resume=False
+                )
             else:
                 reason = body.get("reason")
                 if not isinstance(reason, str) or not reason.strip():
                     return self.reply(400, {"error": "supply a reason for rejection"})
-                result = store.reject(task_id, role, actor, reason)
+                result = store.reject(task_id, role, actor, reason, resume=False)
             response = (
                 _visible(result, role)
                 if isinstance(result, dict) and result.get("id") == task_id
@@ -331,6 +334,12 @@ def make_server(store, host="127.0.0.1", port=8080, *, environ=None):
                 self.reply(409, {"error": str(exc)})
             except BrokenPipeError, ConnectionResetError:
                 pass
+            except sqlite3.Error:
+                self.reply(503, {"error": "task store unavailable"})
+            except TimeoutError:
+                self.reply(408, {"error": "request timed out"})
+            except OSError:
+                self.reply(503, {"error": "service unavailable"})
 
         do_GET = do_POST = handle_method
 

@@ -1,6 +1,6 @@
 # Durable orchestration of routed GNN agents
 
-**Preprint** · [DOI 10.5281/zenodo.25644666](https://doi.org/10.5281/zenodo.25644666)
+**Preprint** · [DOI 10.5281/zenodo.25662397](https://doi.org/10.5281/zenodo.25662397)
 
 The manuscript describes coordination of finite-discrete GNN models, human decisions and external participants. Its sources include two original notation files, a legacy waiting-run fixture and instrumented measurements.
 

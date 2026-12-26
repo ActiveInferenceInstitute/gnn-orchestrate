@@ -802,7 +802,7 @@ class Store:
             )
             return self._public_call(self._task(db, call_id, role, actor))
 
-    def _decide(self, call_id, role, actor, outputs, reason):
+    def _decide(self, call_id, role, actor, outputs, reason, resume=True):
         prepared = None
         if reason is None:
             with self._tx() as db:
@@ -845,15 +845,17 @@ class Store:
                 self._event(
                     db, run_id, f"task.{finalized}", {"call": call_id, "actor": actor}
                 )
-        return self.resume(run_id)
+        if resume:
+            return self.resume(run_id)
+        return self.status(run_id)
 
-    def respond(self, call_id, role, actor, outputs):
-        return self._decide(call_id, role, actor, outputs, None)
+    def respond(self, call_id, role, actor, outputs, *, resume=True):
+        return self._decide(call_id, role, actor, outputs, None, resume=resume)
 
-    def reject(self, call_id, role, actor, reason):
+    def reject(self, call_id, role, actor, reason, *, resume=True):
         if not isinstance(reason, str) or not reason.strip():
             raise ValueError("a rejection reason is required")
-        return self._decide(call_id, role, actor, None, reason)
+        return self._decide(call_id, role, actor, None, reason, resume=resume)
 
     def reconcile(self, call_id, outputs=None, retry=False):
         prepared = None

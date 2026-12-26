@@ -219,9 +219,16 @@ def snapshot(file):
             raise ValueError("initial message must bind a declared output and payload")
         if type(item.get("tick", 0)) is not int or item.get("tick", 0) < 0:
             raise ValueError("initial tick must be a nonnegative integer")
-    limit = data.get("max_ticks", topo.get("max_ticks", 100))
-    if type(limit) is not int or not 0 <= limit <= 1000000:
-        raise ValueError("max_ticks must be a nonnegative integer up to 1000000")
+    bounds = []
+    for source in (data, topo):
+        if "max_ticks" in source:
+            bound = source["max_ticks"]
+            if type(bound) is not int or not 0 <= bound <= 1000000:
+                raise ValueError(
+                    "max_ticks must be a nonnegative integer up to 1000000"
+                )
+            bounds.append(bound)
+    limit = min(bounds) if bounds else 100
     if any(m.get("tick", 0) > limit for m in initial):
         raise ValueError("initial tick exceeds max_ticks")
     parallel = data.get("max_parallel", 4)
