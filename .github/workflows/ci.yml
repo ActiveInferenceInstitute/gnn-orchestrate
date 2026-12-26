@@ -33,9 +33,48 @@ jobs:
         run: uv lock --check
       - name: Durable orchestration contract tests
         run: PYTHON="$(uv python find '${{ matrix.python-version }}')" ./run.sh
-      - name: Build and install the wheel
+      - name: Build and install the wheel and sdist
         run: |
-          uv build --wheel --out-dir dist
+          uv build --out-dir dist
           uv venv --python "$(uv python find '${{ matrix.python-version }}')" .venv
           uv pip install --python .venv/bin/python --no-deps dist/*.whl
           .venv/bin/gnn-orchestrate --help >/dev/null
+          for path in skills/README.md .aii/readiness.json .github/calendar-release.json .github/workflows/ci.yml; do
+            tar -tzf dist/*.tar.gz | grep -q "/$path$"
+          done
+
+  routed:
+    name: routed acceptance (Python 3.14)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ActiveInferenceInstitute/gnn-router
+          ref: v2026.12.16
+          path: gnn-router
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.12"
+          python-version: "3.14"
+      - name: Build coordinator and pinned router wheels
+        run: |
+          uv build --wheel . --out-dir dist
+          uv build --wheel gnn-router --out-dir dist
+      - name: Install both distributions into a clean environment
+        run: |
+          uv venv --python "$(uv python find '3.14')" .venv
+          uv pip install --python .venv/bin/python dist/*.whl
+          test -x .venv/bin/gnn-router
+          test -x .venv/bin/gnn-orchestrate
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - name: Durable orchestration and recovery tests
+        env:
+          PYTHON: ${{ github.workspace }}/.venv/bin/python
+        run: ./run.sh
+      - name: Routed acceptance demonstrations
+        run: .venv/bin/python examples/acceptance/demonstrate.py all

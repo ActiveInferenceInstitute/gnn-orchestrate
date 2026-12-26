@@ -6,6 +6,8 @@ Each `resume` operation evaluates a bounded logical clock. The next frontier is 
 
 Opening a baseline database adds indexes, derived schedules, revision bookkeeping and triggers. Existing runs, model snapshots, IDs, events, digests and leases keep their original representation. Back up the database using a consistent SQLite backup before deploying a new build. The test suite opens a saved SQL dump from the baseline commit, checks its prior checksum, and finishes the same outstanding task. Upgrade the coordinator and companion router together before resuming runs. Use one coordinator service per host-local SQLite database.
 
+The package ships [workflow.schema.json](../src/gnn_orchestrate/schemas/workflow.schema.json) as a descriptive JSON Schema for the top-level `gnn-workflow/v1` shape and adapter kinds. It is documentation rather than an enforcement boundary; `snapshot` and the router checks above remain authoritative.
+
 ## Recover an unconfirmed delivery
 
 Restart against the same database and use `resume RUN_ID`. Completed calls

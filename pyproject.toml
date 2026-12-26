@@ -24,4 +24,4 @@ gnn-orchestrate = "gnn_orchestrate.cli:main"
 packages = ["src/gnn_orchestrate"]
 
 [tool.hatch.build.targets.sdist]
-include = [".github/GNN.md", ".github/gnn-pin.json", "src", "scripts", "tests", "examples", "docs", "AGENTS.md", "README.md", "LICENSE", "CITATION.cff", "CHANGELOG.md", "run.sh", "pyproject.toml", "uv.lock"]
+include = [".github/GNN.md", ".github/gnn-pin.json", ".github/calendar-release.json", ".github/workflows", ".aii", "skills", "src", "scripts", "tests", "examples", "docs", "AGENTS.md", "README.md", "LICENSE", "CITATION.cff", "CHANGELOG.md", "run.sh", "pyproject.toml", "uv.lock"]

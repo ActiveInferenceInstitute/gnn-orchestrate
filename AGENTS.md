@@ -21,7 +21,11 @@ python examples/acceptance/demonstrate.py all
 
 Check the test summary for missing executables or skipped demonstrations.
 For changes to cross-package delivery, install both packages and require the
-affected demonstrations to pass. Hosted checks can add platform coverage.
+affected demonstrations to pass. The hosted `routed` CI job builds the
+matching `gnn-router` v2026.12.16 tag, installs both wheels into a clean
+environment, and runs `./run.sh` plus the acceptance demonstrations. The
+demonstrations need no additional sibling package. Hosted checks can add
+platform coverage.
 The collaboration demonstration uses loopback HTTP and temporary credentials.
 Use fresh databases for experiments. Preserve any existing run journal.
 

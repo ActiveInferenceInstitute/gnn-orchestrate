@@ -34,6 +34,22 @@ class AcceptanceTests(unittest.TestCase):
                 )
                 self.assertEqual(record["extraction_errors"], [])
 
+    def test_gnn_pin_docs_explain_historical_record_commit(self):
+        root = EXAMPLES.parents[1]
+        pin = json.loads((root / ".github" / "gnn-pin.json").read_text())
+        self.assertEqual(pin["tag"], "v6.0.0")
+        self.assertEqual(pin["commit"], "fe5f9cc0d717e71e3855e0029843da4cc98ef3d4")
+        docs = "\n".join(
+            (root / path).read_text()
+            for path in (".github/GNN.md", "examples/acceptance/README.md")
+        )
+        for token in (
+            pin["commit"],
+            "574a43ed25670d52e1e6c0a8418ab25cb2f47041",
+            "8002c19e6672d933bc0dd0cedc7ea41077b86c10",
+        ):
+            self.assertIn(token, docs)
+
     def scenario(self, name):
         if not all(
             shutil.which(os.environ.get(key, exe))

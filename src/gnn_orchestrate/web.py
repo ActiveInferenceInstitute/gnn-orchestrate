@@ -297,9 +297,9 @@ def make_server(store, host="127.0.0.1", port=8080, *, environ=None):
             task_id = unquote(identifier)
             if action == "claim":
                 lease = body.get("lease_seconds", 60)
-                if type(lease) is not int or not 1 <= lease <= 3600:
+                if type(lease) is not int or not 1 <= lease <= 86400:
                     return self.reply(
-                        400, {"error": "lease_seconds must be in [1,3600]"}
+                        400, {"error": "lease_seconds must be in [1,86400]"}
                     )
                 result = store.claim(task_id, role, actor, lease_seconds=lease)
             elif action == "respond":

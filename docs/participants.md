@@ -77,7 +77,7 @@ Send an Authorization bearer header on every API request. Substitute `human` or 
 | `POST /api/ROLE/tasks/ID/respond` | Send `{"outputs":{"decision":"go"}}` while the actor holds the lease. |
 | `POST /api/ROLE/tasks/ID/reject` | Send `{"reason":"…"}` while the actor holds the lease. |
 
-POST requests take an application/json body. A scoped worker task may supply an `operation` label. Claims enforce role and assignee. A second actor racing the winner receives a conflict. Successful submissions return the accepted task ID. To recover an interrupted submission, retry the identical response under the same actor. The coordinator deduplicates an identical completed decision.
+POST requests take an application/json body. A scoped worker task may supply an `operation` label. Claims enforce role and assignee. A second actor racing the winner receives a conflict. `lease_seconds` may be any integer from 1 through 86400 inclusive; it defaults to 60. Out-of-range or non-integer values are rejected. Successful submissions return the accepted task ID. To recover an interrupted submission, retry the identical response under the same actor. The coordinator deduplicates an identical completed decision.
 
 ## Attributing evidence to individual outputs
 

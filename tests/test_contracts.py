@@ -6,9 +6,71 @@ route fires. Both read data produced outside this process, so their rejection
 behaviour is the guarantee worth pinning.
 """
 
+import json
+import sys
+import tomllib
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from gnn_orchestrate.contracts import check, check_lineage, enabled, matches, shape_matches, verify_payload
+
+
+def matches_workflow_schema(value, schema):
+    if "oneOf" in schema:
+        return (
+            sum(matches_workflow_schema(value, branch) for branch in schema["oneOf"])
+            == 1
+        )
+    if "const" in schema and value != schema["const"]:
+        return False
+    if "enum" in schema and value not in schema["enum"]:
+        return False
+    kind = schema.get("type")
+    if kind == "object":
+        if not isinstance(value, dict):
+            return False
+        if any(key not in value for key in schema.get("required", ())):
+            return False
+        properties = schema.get("properties", {})
+        additional = schema.get("additionalProperties", True)
+        for key, item in value.items():
+            if key in properties:
+                if not matches_workflow_schema(item, properties[key]):
+                    return False
+            elif additional is False:
+                return False
+            elif isinstance(additional, dict) and not matches_workflow_schema(
+                item, additional
+            ):
+                return False
+    elif kind == "array":
+        if not isinstance(value, list) or len(value) < schema.get("minItems", 0):
+            return False
+        if "items" in schema and any(
+            not matches_workflow_schema(item, schema["items"]) for item in value
+        ):
+            return False
+    elif kind == "string":
+        if not isinstance(value, str) or len(value) < schema.get("minLength", 0):
+            return False
+    elif kind == "integer":
+        if type(value) is not int:
+            return False
+        if value < schema.get("minimum", -float("inf")):
+            return False
+        if value > schema.get("maximum", float("inf")):
+            return False
+    elif kind == "number":
+        if type(value) not in (int, float):
+            return False
+        if "exclusiveMinimum" in schema and not value > schema["exclusiveMinimum"]:
+            return False
+        if value < schema.get("minimum", -float("inf")):
+            return False
+        if value > schema.get("maximum", float("inf")):
+            return False
+    return True
 
 
 class MatchesTest(unittest.TestCase):
@@ -131,6 +193,56 @@ class LineageTest(unittest.TestCase):
     def test_lineage_must_be_a_map(self):
         with self.assertRaises(ValueError):
             check_lineage([("score", ["raw"])], self.PORTS)
+
+
+class PackagingTest(unittest.TestCase):
+    def test_sdist_includes_documented_material(self):
+        root = Path(__file__).resolve().parents[1]
+        config = tomllib.loads((root / "pyproject.toml").read_text())
+        includes = config["tool"]["hatch"]["build"]["targets"]["sdist"]["include"]
+        for path in (
+            "skills/README.md",
+            ".aii/readiness.json",
+            ".github/calendar-release.json",
+            ".github/workflows/ci.yml",
+            ".github/GNN.md",
+            ".github/gnn-pin.json",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue((root / path).is_file())
+                self.assertTrue(
+                    any(
+                        path == entry or path.startswith(entry.rstrip("/") + "/")
+                        for entry in includes
+                    ),
+                    f"sdist include omits {path}",
+                )
+
+
+class WorkflowSchemaTest(unittest.TestCase):
+    def test_descriptive_schema_matches_fixture_workflows(self):
+        root = Path(__file__).resolve().parents[1]
+        schema = json.loads(
+            (root / "src/gnn_orchestrate/schemas/workflow.schema.json").read_text()
+        )
+        self.assertEqual(schema["properties"]["schema"]["const"], "gnn-workflow/v1")
+        with patch.object(
+            sys, "path", [str(root / "examples" / "acceptance"), *sys.path]
+        ):
+            from fixtures import beacon_experiment
+
+        workflow = beacon_experiment()
+        self.assertTrue(matches_workflow_schema(workflow, schema))
+        broken = {key: value for key, value in workflow.items() if key != "initial"}
+        self.assertFalse(matches_workflow_schema(broken, schema))
+        inline = {
+            "schema": "gnn-workflow/v1",
+            "topology": "topology.json",
+            "adapters": {"review": {"kind": "human"}},
+            "initial": [{"source": "seed.x", "payload": "go"}],
+            "max_parallel": 1,
+        }
+        self.assertTrue(matches_workflow_schema(inline, schema))
 
 
 class CheckTest(unittest.TestCase):
