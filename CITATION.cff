@@ -9,3 +9,14 @@ license: Apache-2.0
 version: "2026.12.16"
 doi: "10.5281/zenodo.25308249"
 date-released: "2026-12-16"
+references:
+  - type: unpublished
+    title: "Durable orchestration of routed Generalized Notation Notation agents"
+    authors:
+      - family-names: Friedman
+        given-names: Daniel Ari
+        orcid: "https://orcid.org/0000-0001-6232-9096"
+        affiliation: Active Inference Institute
+    year: 2026
+    doi: "10.5281/zenodo.25644666"
+    notes: Preprint that describes this software.
