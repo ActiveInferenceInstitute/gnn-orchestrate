@@ -130,6 +130,22 @@ class InboxTests(unittest.TestCase):
                 )
         self.assertEqual(self.store.calls, [])
 
+    def test_claim_lease_bounds_match_store(self):
+        path = "/api/worker/tasks/task-1/claim"
+        for lease in (7200, 86400):
+            with self.subTest(lease=lease):
+                self.assertEqual(
+                    self.request(path, "two", {"lease_seconds": lease})[0], 200
+                )
+                self.assertEqual(
+                    self.store.calls[-1],
+                    ("claim", "task-1", "worker", "worker", lease),
+                )
+        self.assertEqual(
+            self.request(path, "two", {"lease_seconds": 86401})[0], 400
+        )
+        self.assertEqual(len(self.store.calls), 2)
+
     def test_ambiguous_identity_bindings_fail_at_startup(self):
         with self.assertRaisesRegex(ValueError, "distinct"):
             make_server(
