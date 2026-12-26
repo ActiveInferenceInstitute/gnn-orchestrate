@@ -30,13 +30,13 @@ The microphone and lamp model the same binary hidden state. Both specify their o
 
 One delayed route sends the updated belief back to the microphone. The explicit two-tick limit ends the loop. The program also reverses the order of the states on one input and requires the router to reject that equal-sized but incompatible port.
 
-The two source Markdown models and their complete model records live in `models/`. The records were produced with Generalized Notation Notation v6.0.0 at historical commit `574a43ed25670d52e1e6c0a8418ab25cb2f47041`, retained after the December 24 upstream history rewrite. The current `v6.0.0` tag and checkout commit is `fe5f9cc0d717e71e3855e0029843da4cc98ef3d4`, which has the same tree `8002c19e6672d933bc0dd0cedc7ea41077b86c10`; the records remain unchanged and tree-identical. The upstream VCS-installed reader can independently verify both records.
+The two source Markdown models and their complete model records live in `models/`. The records were produced with Generalized Notation Notation v6.0.0 at historical commit `574a43ed25670d52e1e6c0a8418ab25cb2f47041`, retained after the December 24 upstream history rewrite. The current `v6.0.0` tag and checkout commit is `fe5f9cc0d717e71e3855e0029843da4cc98ef3d4`, which has the same tree `8002c19e6672d933bc0dd0cedc7ea41077b86c10`; the records remain unchanged and tree-identical. Either the historical commit or the current tag checkout works, because the reader reports whichever tree-identical commit is installed. The upstream VCS-installed reader can independently verify both records.
 
 ```sh
 python examples/acceptance/regenerate.py /path/to/pinned-gnn/bin/python
 ```
 
-The command compares each complete JSON record with fresh parser output, including the source digest, tensor extraction, compliance, typecheck, version, and commit. An intentional fixture update uses `--write`.
+The command compares each complete JSON record with fresh parser output, including the source digest, tensor extraction, compliance, typecheck, and version, while accepting either tree-identical v6.0.0 commit. An intentional fixture update uses `--write`.
 
 ## Several messages reach one input
 

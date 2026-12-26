@@ -214,6 +214,22 @@ class CoordinatorTests(WorkflowTestCase):
         self.assertEqual(s.run(path, "R"), completed)
         self.assertEqual(len(s.replay("R")["recorded_outputs"]), 1)
 
+    def test_respond_without_resume_commits_but_does_not_advance(self):
+        path = self.human(assigned_to="alice")
+        self.store.run(path, "deferred")
+        ident = self.store.tasks("human", "alice")[0]["id"]
+        self.store.claim(ident, "human", "alice")
+        result = self.store.respond(
+            ident, "human", "alice", {"y": 5}, resume=False
+        )
+        self.assertEqual(result["state"], "waiting")
+        fresh = Store(self.store.path)
+        self.assertEqual(fresh.status("deferred")["state"], "waiting")
+        self.assertEqual(len(fresh.replay("deferred")["recorded_outputs"]), 1)
+        completed = fresh.resume("deferred")
+        self.assertEqual(completed["state"], "completed")
+        self.assertEqual(fresh.replay("deferred")["integrity"], "verified")
+
     def test_delayed_and_uneven_join(self):
         file = self.fixture(
             [

@@ -1,7 +1,7 @@
 # gnn-orchestrate
 
 **Cite v2026.12.16** · [Version DOI 10.5281/zenodo.25308249](https://doi.org/10.5281/zenodo.25308249) · [All versions](https://doi.org/10.5281/zenodo.25308248) · [Source and Python packages](https://github.com/ActiveInferenceInstitute/gnn-orchestrate/releases/tag/v2026.12.16)
-**Preprint** · [DOI 10.5281/zenodo.25644666](https://doi.org/10.5281/zenodo.25644666) · [Methods manuscript](docs/manuscript/README.md)
+**Preprint** · [DOI 10.5281/zenodo.25662397](https://doi.org/10.5281/zenodo.25662397) · [Methods manuscript](docs/manuscript/README.md)
 
 Run a network of Generalized Notation Notation models, local programs, HTTP workers, LLMs, and human reviewers from one Linux coordinator. SQLite retains the workflow, model artifacts, calls, deliveries and evidence journal between processes. The coordinator calls the separately installed `gnn-router` executable to validate and route typed messages.
 
