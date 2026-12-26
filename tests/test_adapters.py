@@ -35,12 +35,36 @@ def record():
 
 
 @contextmanager
-def endpoint():
+def endpoint(disconnected=None):
     seen = []
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
+
+        def trickle(self, headers):
+            # Keep each receive active within the client's timeout while
+            # stretching one header or chunk-size line beyond the total budget.
+            prefix = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n"
+            chunk = b"{}\r\n0\r\n\r\n"
+            begin, end = (
+                (b"X-Fixture: ", b"\r\n\r\n2\r\n" + chunk)
+                if headers
+                else (b"\r\n2;fixture=", b"\r\n" + chunk)
+            )
+            self.connection.settimeout(0.025)
+            try:
+                self.wfile.write(prefix + begin)
+                for _ in range(40):
+                    try:
+                        if not self.connection.recv(1):
+                            disconnected.set()
+                            return
+                    except TimeoutError:
+                        self.wfile.write(b"x")
+                self.wfile.write(end)
+            except (BrokenPipeError, ConnectionResetError):
+                disconnected.set()
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -56,6 +80,9 @@ def endpoint():
                 self.send_response(307)
                 self.send_header("Location", "/unexpected")
                 self.end_headers()
+                return
+            if self.path in ("/trickle-headers", "/trickle-body"):
+                self.trickle(headers=self.path == "/trickle-headers")
                 return
             payloads = {
                 "/call": {"result": body.get("inputs")},
@@ -334,6 +361,24 @@ class AdapterTests(unittest.TestCase):
                     "http1",
                 ),
             )
+
+    def test_http_deadline_closes_a_response_with_trickling_headers_or_body(self):
+        for path in ("/trickle-headers", "/trickle-body"):
+            with self.subTest(path=path):
+                disconnected = threading.Event()
+                with endpoint(disconnected) as (base, seen):
+                    with self.assertRaisesRegex(AmbiguousCall, "timed out"):
+                        invoke(
+                            {"kind": "http", "url": base + path, "timeout": 0.2},
+                            {},
+                            call_id="trickle",
+                        )
+                    self.assertTrue(
+                        disconnected.wait(0.5), "response stayed open past the deadline"
+                    )
+                    self.assertEqual(
+                        seen, [(path, {"call_id": "trickle", "inputs": {}}, None, "trickle")]
+                    )
 
     def test_http_does_not_accept_json_from_a_truncated_response(self):
         with endpoint() as (base, seen):
