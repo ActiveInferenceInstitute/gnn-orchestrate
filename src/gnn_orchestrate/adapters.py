@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import http.client
+import io
 import ipaddress
 import json
 import math
@@ -10,6 +11,7 @@ import os
 import re
 import selectors
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -18,6 +20,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from fractions import Fraction
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -293,6 +296,111 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _remaining(deadline: float) -> float:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("external response timed out")
+    return remaining
+
+
+class _DeadlineReceiveStream(io.RawIOBase):
+    """Apply the deadline below buffering, including reads within a single header."""
+
+    def __init__(self, sock, deadline):
+        self._sock = sock
+        self._deadline = deadline
+        self._stream = sock.makefile("rb", buffering=0)
+
+    def makefile(self, mode):
+        # HTTPResponse requests one buffered binary reader from its socket.
+        return io.BufferedReader(self)
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        self._sock.settimeout(_remaining(self._deadline))
+        return self._stream.readinto(buffer)
+
+    def close(self):
+        self._stream.close()
+        super().close()
+
+
+class _DeadlineConnection:
+    def __init__(self, host, *, deadline, **kwargs):
+        super().__init__(host, **kwargs)
+        self._deadline = deadline
+        self._create_connection = self._connect_before_deadline
+
+    def _connect_before_deadline(self, address, timeout, source_address):
+        # Unlike socket.create_connection, do not grant each address a full timeout.
+        _remaining(self._deadline)
+        last_error = OSError("getaddrinfo returned no addresses")
+        for family, kind, proto, _, target in socket.getaddrinfo(
+            *address, type=socket.SOCK_STREAM
+        ):
+            remaining = _remaining(self._deadline)
+            sock = None
+            try:
+                sock = socket.socket(family, kind, proto)
+                sock.settimeout(remaining)
+                if source_address is not None:
+                    sock.bind(source_address)
+                sock.connect(target)
+            except OSError as exc:
+                if sock is not None:
+                    sock.close()
+                last_error = exc
+            else:
+                return sock
+        raise last_error
+
+    def send(self, data):
+        if self.sock is None and self.auto_open:
+            self.connect()
+        if self.sock is not None:
+            self.sock.settimeout(_remaining(self._deadline))
+        super().send(data)
+
+    def response_class(self, sock, *args, **kwargs):
+        return http.client.HTTPResponse(
+            _DeadlineReceiveStream(sock, self._deadline), *args, **kwargs
+        )
+
+
+class _DeadlineHTTPConnection(_DeadlineConnection, http.client.HTTPConnection):
+    pass
+
+
+class _DeadlineHTTPSConnection(_DeadlineConnection, http.client.HTTPSConnection):
+    def connect(self):
+        # Keep the standard TCP/proxy tunnel path and the handler's TLS context.
+        http.client.HTTPConnection.connect(self)
+        self.sock.settimeout(_remaining(self._deadline))
+        self.sock = self._context.wrap_socket(
+            self.sock, server_hostname=self._tunnel_host or self.host
+        )
+
+
+class _DeadlineHandler(urllib.request.HTTPHandler, urllib.request.HTTPSHandler):
+    def __init__(self, deadline):
+        super().__init__()
+        self._deadline = deadline
+
+    def http_open(self, request):
+        return self.do_open(
+            partial(_DeadlineHTTPConnection, deadline=self._deadline), request
+        )
+
+    def https_open(self, request):
+        return self.do_open(
+            partial(_DeadlineHTTPSConnection, deadline=self._deadline),
+            request,
+            context=self._context,
+        )
+
+
 def _external(spec: dict, inputs: dict, call_id: str) -> dict:
     kind = spec["kind"]
     url = spec.get("url")
@@ -351,16 +459,14 @@ def _external(spec: dict, inputs: dict, call_id: str) -> dict:
     if len(payload) > LIMIT:
         raise AdapterError("participant input exceeds 1 MiB")
     request = urllib.request.Request(url, data=payload, headers=headers, method="POST")
-    timeout = _timeout(spec)
-    opener = urllib.request.build_opener(_NoRedirect)
+    deadline = time.monotonic() + _timeout(spec)
+    opener = urllib.request.build_opener(_NoRedirect, _DeadlineHandler(deadline))
     try:
-        deadline = time.monotonic() + timeout
-        with opener.open(request, timeout=timeout) as response:
+        with opener.open(request, timeout=_remaining(deadline)) as response:
             data = bytearray()
             while len(data) <= LIMIT:
-                if time.monotonic() >= deadline:
-                    raise AmbiguousCall("external response timed out")
                 chunk = response.read1(min(65536, LIMIT + 1 - len(data)))
+                _remaining(deadline)
                 if not chunk:
                     # read1 can reach EOF with part of Content-Length still owed.
                     if response.length:
@@ -369,12 +475,17 @@ def _external(spec: dict, inputs: dict, call_id: str) -> dict:
                 data.extend(chunk)
     except urllib.error.HTTPError as exc:
         exc.close()
+        if time.monotonic() >= deadline:
+            raise AmbiguousCall("external response timed out") from exc
         if exc.code >= 500 or exc.code in (408, 409):
             raise AmbiguousCall(
                 f"external participant returned HTTP {exc.code}"
             ) from exc
         raise AdapterError(f"external participant returned HTTP {exc.code}") from exc
     except (OSError, http.client.HTTPException) as exc:
+        cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+        if isinstance(cause, TimeoutError) or time.monotonic() >= deadline:
+            raise AmbiguousCall("external response timed out") from exc
         raise AmbiguousCall("external participant outcome is unknown") from exc
     if len(data) > LIMIT:
         raise AmbiguousCall("external response exceeded 1 MiB")
