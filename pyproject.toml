@@ -25,3 +25,7 @@ packages = ["src/gnn_orchestrate"]
 
 [tool.hatch.build.targets.sdist]
 include = [".github/GNN.md", ".github/gnn-pin.json", ".github/calendar-release.json", ".github/workflows", ".aii", "skills", "src", "scripts", "tests", "examples", "docs", "AGENTS.md", "README.md", "LICENSE", "CITATION.cff", "CHANGELOG.md", "run.sh", "pyproject.toml", "uv.lock"]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100

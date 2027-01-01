@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 
 def read_command(argv: list[str], codes: tuple[int, ...] = (0,)) -> dict:

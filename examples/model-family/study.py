@@ -1,13 +1,13 @@
 """Run an eight-repository GNN study through the installed command-line interfaces."""
 import argparse
-from fractions import Fraction
 import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
+from fractions import Fraction
+from pathlib import Path
 
 
 def write(path, value):
@@ -59,7 +59,7 @@ def worker(args):
         if (result["status"] != "passed" or result["source_sha256"] != "sha256:" + binding["source"]
                 or len(result["posterior"]) != len(binding["reference"])
                 or any(abs(a - float(Fraction(b))) > result["tolerance"]
-                       for a, b in zip(result["posterior"], binding["reference"]))):
+                       for a, b in zip(result["posterior"], binding["reference"], strict=True))):
             raise ValueError("Native posterior differs from the selected catalog reference")
         write(folder / "execution.json", result)
     return {"evidence": result}

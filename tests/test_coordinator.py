@@ -624,11 +624,11 @@ class CoordinatorTests(WorkflowTestCase):
 
     def test_incompatible_reply_router_does_not_retry_idempotent_call(self):
         for identity in ("version", "reducers"):
-            def corrupt(command, *args):
+            def corrupt(command, *args, _identity=identity):
                 receipt = isolated_router(command, *args)
                 if command == "validate-envelopes" and args[2][0]["source"] == "service.y":
-                    receipt["runtime"][identity] = (
-                        "different" if identity == "version" else {"extra": {"version": "1"}}
+                    receipt["runtime"][_identity] = (
+                        "different" if _identity == "version" else {"extra": {"version": "1"}}
                     )
                 return receipt
 
