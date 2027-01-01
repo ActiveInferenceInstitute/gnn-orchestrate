@@ -44,7 +44,7 @@ def equal_posterior(actual, reference):
         len(actual) == len(expected)
         and all(
             math.isclose(p, q, abs_tol=1e-8, rel_tol=0)
-            for p, q in zip(actual, expected)
+            for p, q in zip(actual, expected, strict=True)
         ),
         "posterior differs from the rational reference",
     )
@@ -312,7 +312,7 @@ def study(args):
             require(
                 len(receipt["posteriors"]) == 2, "native trajectory length mismatch"
             )
-            for actual, target in zip(receipt["posteriors"], expected):
+            for actual, target in zip(receipt["posteriors"], expected, strict=True):
                 equal_posterior(actual, target)
             findings.append(
                 {

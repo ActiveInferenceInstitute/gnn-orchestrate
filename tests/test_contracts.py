@@ -13,7 +13,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from gnn_orchestrate.contracts import check, check_lineage, enabled, matches, shape_matches, verify_payload
+from gnn_orchestrate.contracts import (
+    check,
+    check_lineage,
+    enabled,
+    matches,
+    shape_matches,
+    verify_payload,
+)
 
 
 def matches_workflow_schema(value, schema):

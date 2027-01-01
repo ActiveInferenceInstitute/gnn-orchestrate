@@ -24,7 +24,8 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from .jsonio import check_keys, loads as strict_loads
+from .jsonio import check_keys
+from .jsonio import loads as strict_loads
 
 LIMIT = 1024 * 1024
 RECORD_LIMIT = 16 * LIMIT
@@ -210,7 +211,7 @@ def _inference(spec: dict, inputs: dict) -> dict:
             or any(not isinstance(row, list) or len(row) != n for row in a)
         ):
             raise AdapterError("A_matrix must be observation by state")
-        for column in zip(*a):
+        for column in zip(*a, strict=True):
             _law(list(column), m, "A[:,state]")
         prior = _condition(prior, a[obs])
     elif action_key in inputs:
