@@ -6,9 +6,16 @@ authors:
   - name: Active Inference Institute
 repository-code: https://github.com/ActiveInferenceInstitute/gnn-orchestrate
 license: Apache-2.0
-version: "2026.12.16"
-doi: "10.5281/zenodo.25308249"
-date-released: "2026-12-16"
+version: "2027.1.1"
+doi: "10.5281/zenodo.25308248"
+date-released: "2027-01-01"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.25308248"
+    description: "Concept DOI (cite this for the project series)"
+  - type: doi
+    value: "10.5281/zenodo.25308249"
+    description: "Archived version DOI for v2026.12.16"
 references:
   - type: unpublished
     title: "Durable orchestration of routed Generalized Notation Notation agents"

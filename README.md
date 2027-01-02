@@ -1,6 +1,6 @@
 # gnn-orchestrate
 
-**Cite v2026.12.16** · [Version DOI 10.5281/zenodo.25308249](https://doi.org/10.5281/zenodo.25308249) · [All versions](https://doi.org/10.5281/zenodo.25308248) · [Source and Python packages](https://github.com/ActiveInferenceInstitute/gnn-orchestrate/releases/tag/v2026.12.16)
+**Cite v2027.1.1** · [All versions](https://doi.org/10.5281/zenodo.25308248) · [Archived v2026.12.16 DOI 10.5281/zenodo.25308249](https://doi.org/10.5281/zenodo.25308249) · [Releases](https://github.com/ActiveInferenceInstitute/gnn-orchestrate/releases)
 **Preprint** · [DOI 10.5281/zenodo.25662397](https://doi.org/10.5281/zenodo.25662397) · [Methods manuscript](docs/manuscript/README.md)
 
 Run a network of Generalized Notation Notation models, local programs, HTTP workers, LLMs, and human reviewers from one Linux coordinator. SQLite retains the workflow, model artifacts, calls, deliveries and evidence journal between processes. The coordinator calls the separately installed `gnn-router` executable to validate and route typed messages.
@@ -35,7 +35,7 @@ export PATH="$PWD/.venv/bin:$PATH"
 
 ## Run the demonstrations from source
 
-Build this project and the matching `gnn-router` 2026.12.16 checkout on Linux using Python 3.14 or 3.15. Install the wheels together into a clean virtual environment. Point `GNN_ROUTER_BIN` to the installed router if its executable is outside your PATH. The coordinator package itself uses the Python standard library.
+Build this project and the matching `gnn-router` 2027.1.1 checkout on Linux using Python 3.14 or 3.15. Install the wheels together into a clean virtual environment. Point `GNN_ROUTER_BIN` to the installed router if its executable is outside your PATH. The coordinator package itself uses the Python standard library.
 
 ```sh
 study=$(mktemp -d)

@@ -1,3 +1,3 @@
 """Durable orchestration for routed GNN participants."""
 
-__version__ = "2026.12.16"
+__version__ = "2027.1.1"
