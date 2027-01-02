@@ -1,5 +1,9 @@
 # Changes
 
+## 2027.1.1
+
+Calendar version bump aligning `pyproject.toml`, `__version__`, `CITATION.cff`, `uv.lock`, and `.github/calendar-release.json` (`v2027.01.01`).
+
 ## 2026.12.16
 
 The coordinator preserves response keys through journal serialization and rejects non-string keys at every depth before computing a digest. The [acceptance examples](examples/acceptance/demonstrate.py) use the matching Router release to check decisions, deliveries and replay.
